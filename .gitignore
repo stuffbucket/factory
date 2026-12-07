@@ -6,3 +6,4 @@ dist/
 evidence/tmp/
 *.log
 .DS_Store
+.swarm-tmp/
