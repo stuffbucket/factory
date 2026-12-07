@@ -47,7 +47,7 @@ The swarm extensions log to VictoriaLogs with `factory_id, agent_id, parent_agen
 | `swarm-fence` | Stop work whose lease was lost. | `pi.events` `swarm:lease-*`. `tool_call` blocks write/edit/bash/subagent calls that name that issue, or all of them while no lease is held. | Nothing. Runs `hc kill` by label `issue=<n>,factory_id=<id>` and logs `swarm.lease.lost`. |
 | `swarm-handoff` | Turn a held lease into a PR record. | none | tool `swarm_handoff(issue, pr_url)`: renews the lease (fence), checks for a duplicate PR, labels `factory:in-review`, releases the lease. |
 | `swarm-presence` | Announce this factory and list peers. | `session_start` starts the heartbeat. `session_shutdown` deletes the presence ref. | command `/swarm-peers` |
-| `swarm-sweeper` | Delete leases whose issue is closed or merged. | Timer, staggered by a hash of FACTORY_ID. | Nothing. Deletes use CAS, so peers running it together is harmless. |
+| `swarm-sweeper` | Delete leases whose issue has been closed or merged for longer than one lease TTL. | Timer, staggered by a hash of FACTORY_ID. | Nothing. Deletes use CAS, so peers running it together is harmless. |
 | `swarm-metrics` | Export swarm gauges and events. | `pi.events` `swarm:*` | Nothing. Goes through the factory telemetry pipeline. |
 
 **Skill `swarm-worker`** is the noodle loop with a shared queue in place of `.noodle/orders.json`: claim → brief a worker in an `hc` terminal (its own worktree) → wait → collect evidence → open PR → `swarm_handoff` → repeat until no work is left or capacity is full. Noodle runs one scheduler per project, so the swarm runs many such loops and arbitrates through leases instead of a central scheduler.

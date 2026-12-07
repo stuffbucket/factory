@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 
 // owner = FACTORY_ID of the holder; epoch is informational, the commit sha is the fencing token.
 export interface LeaseRecord { key: string; owner: string; state: "held"; acquiredAt: string; expiresAt: string; epoch: number }
+export interface LeaseHead { key: string; sha: string }
 export interface Lease extends LeaseRecord { sha: string }
 export class LeaseLostError extends Error {}
 
@@ -88,15 +89,22 @@ export class LeaseStore {
   }
 
   /** Delete the lease if it is still exactly the one we hold. Returns false if it had moved on. */
-  async release(lease: Lease): Promise<boolean> {
+  async release(lease: LeaseHead): Promise<boolean> {
     return this.cas(lease.key, lease.sha, null);
+  }
+
+  /** Key and sha of every lease on the remote under the prefix, without fetching them. */
+  async heads(): Promise<LeaseHead[]> {
+    const out = await this.ok(["ls-remote", this.remote, `${this.prefix}*`]);
+    return out.split("\n").filter(Boolean).map((l) => {
+      const [sha, ref] = l.split("\t");
+      return { key: ref.slice(this.prefix.length), sha };
+    });
   }
 
   /** All leases on the remote under the prefix. */
   async list(): Promise<Lease[]> {
-    const out = await this.ok(["ls-remote", this.remote, `${this.prefix}*`]);
-    const keys = out.split("\n").filter(Boolean).map((l) => l.split("\t")[1].slice(this.prefix.length));
-    const all = await Promise.all(keys.map((k) => this.read(k)));
+    const all = await Promise.all((await this.heads()).map((h) => this.read(h.key)));
     return all.filter((l): l is Lease => l !== null);
   }
 
