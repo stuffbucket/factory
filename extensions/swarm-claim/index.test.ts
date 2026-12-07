@@ -12,6 +12,7 @@ const root = mkdtempSync(join(tmpdir(), "swarm-claim-index-"));
 const home = join(root, "home");
 process.env.FACTORY_ID = "fa";
 process.env.FACTORY_HOME = home;
+delete process.env.FACTORY_LEAD;
 
 const { default: swarmClaim } = await import("./index.ts");
 const indexUrl = pathToFileURL(join(import.meta.dirname, "index.ts")).href;
@@ -47,7 +48,11 @@ async function startLead(work: string, issue: number) {
   await pi.emit("session_start", { reason: "startup" }, ctx);
   const res = await tools.get("swarm_claim").execute("id", { issue });
   const sha: string = res.details.held[0].sha;
-  return { sha, quit: () => pi.emit("session_shutdown", { reason: "quit" }, ctx) };
+  return {
+    sha,
+    reload: () => pi.emit("session_shutdown", { reason: "reload" }, ctx),
+    quit: () => pi.emit("session_shutdown", { reason: "quit" }, ctx),
+  };
 }
 
 // What a pi process does with the extension: load it, start a session, quit.
@@ -106,6 +111,19 @@ test("a separate process with the same FACTORY_ID (a restart, not a descendant) 
   } finally {
     await lead.quit();
   }
+});
+
+test("the lead re-adopts its own lease after /reload", async () => {
+  const { remote, work } = checkout("reload");
+  const first = await startLead(work, 3);
+  await first.reload();
+  assert.equal(leaseRef(remote, 3), `${first.sha}\trefs/heads/swarm/lease/issue-3`, "reload keeps the lease");
+  const { pi } = piStub();
+  swarmClaim(pi.api);
+  const ctx = fakeCtx({ cwd: work });
+  await pi.emit("session_start", { reason: "reload" }, ctx);
+  await pi.emit("session_shutdown", { reason: "quit" }, ctx);
+  assert.equal(leaseRef(remote, 3), "", "the reloaded session adopted its lease and released it on quit");
 });
 
 test.after(() => rmSync(root, { recursive: true, force: true }));
