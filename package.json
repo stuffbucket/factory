@@ -7,12 +7,13 @@
   "type": "module",
   "keywords": ["pi-package"],
   "engines": { "node": ">=22.19.0" },
+  "bin": { "factory": "bin/factory" },
   "scripts": {
     "check": "tsc --noEmit -p tsconfig.json && npm test",
     "test": "node --test --test-reporter=spec 'extensions/**/*.test.ts' 'scripts/**/*.test.mjs'"
   },
   "pi": {
-    "extensions": ["./extensions/*/index.ts"],
+    "extensions": ["./extensions/*/index.ts", "./vendor/pi-subagent/index.ts"],
     "skills": ["./skills"],
     "prompts": ["./prompts"]
   },
