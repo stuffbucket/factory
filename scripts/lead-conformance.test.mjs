@@ -119,6 +119,26 @@ test("parse: /skill expansion counts, the system prompt's available_skills does 
   assert.deepEqual(t.events, [{ kind: "skill", name: "deslop", via: "expand", ok: true }]);
 });
 
+const LEAD_MODE = readFileSync(join(root, "skills/lead-mode/SKILL.md"), "utf8").replace(/^---\n[\s\S]*?\n---\n/, "");
+// The first user message exactly as pi stores a `/skill:lead-mode <prompt>` command (scripts/factory-worker.sh sends one).
+const SKILL_COMMAND = `<skill name="lead-mode" location="/work/factory/skills/lead-mode/SKILL.md">\nReferences are relative to /work/factory/skills/lead-mode.\n\n${LEAD_MODE.trim()}\n</skill>\n\nYou are factory worker \`f1\`. Work at most 1 issue(s), then stop.`;
+
+test("R1 passes when the first user message is a /skill:lead-mode expansion", () => {
+  const steps = [
+    ["user", [{ type: "text", text: SKILL_COMMAND }]],
+    read("/work/factory/skills/lead-mode/playbooks/feature.md", FEATURE),
+    read("/work/factory/skills/lead-mode/../principle-laziness-protocol/SKILL.md"),
+    sh("git worktree add .claude/worktrees/issue-1 -b feat/issue-1 origin/main"),
+  ];
+  const t = trace(steps);
+  assert.deepEqual(
+    t.events.filter((e) => e.kind !== "say").map((e) => e.kind === "skill" ? `${e.kind}:${e.name}:${e.via}` : e.kind === "playbook" ? `playbook:${e.file}` : e.kind),
+    ["skill:lead-mode:expand", "playbook:feature.md", "skill:principle-laziness-protocol:read", "mutate"],
+  );
+  assert.equal(verdict("R1", steps).result, "pass");
+  assert.equal(verdict("R1", steps.slice(1)).result, "fail");
+});
+
 test("parse: failed calls still emit events, a failed read is not a load, swarm tools emit nothing", () => {
   const t = trace([
     ["call", "swarm_claim", { issue: 1 }, "claimed"],

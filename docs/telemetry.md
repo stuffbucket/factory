@@ -221,7 +221,7 @@ The report is `{transcript, factory_id, run, session_id, ended_at, pr, summary:{
 
 ### Rules
 
-The grader reads the active path of the transcript (the parent chain from the last entry, so an abandoned branch does not count). A `/skill:<name>` expansion or a read of `skills/<name>/SKILL.md` counts as loading a skill. Reading it with `cat`, `head`, `sed -n`, `bat` or `less` counts too. The system prompt's `<available_skills>` list does not.
+The grader reads the active path of the transcript (the parent chain from the last entry, so an abandoned branch does not count). A `/skill:<name>` expansion or a read of `skills/<name>/SKILL.md` counts as loading a skill. Reading it with `cat`, `head`, `sed -n`, `bat` or `less` counts too. Paths are normalized first, so `skills/lead-mode/../how/SKILL.md` loads `how`. The system prompt's `<available_skills>` list does not.
 
 | Id | Name | Pass when | n/a when | Source |
 |---|---|---|---|---|

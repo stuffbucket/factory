@@ -3,7 +3,7 @@
 // Usage: node scripts/lead-conformance.mjs [--pr <n>] [--push] <transcript.jsonl | run-dir>
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { processIdentity } from "../lib/identity.ts";
@@ -114,10 +114,12 @@ function callEvents({ name, arguments: args = {} }, res) {
   return [];
 }
 
-function loadEvent(path, text, ok, via) {
-  const skill = /(?:^|\/)skills\/([\w.-]+)\/SKILL\.md$/.exec(path ?? "");
+function loadEvent(rawPath, text, ok, via) {
+  // The worker prompt has the lead resolve paths against the skill dir, e.g. skills/lead-mode/../how/SKILL.md.
+  const path = posix.normalize(rawPath ?? "");
+  const skill = /(?:^|\/)skills\/([\w.-]+)\/SKILL\.md$/.exec(path);
   if (skill) return [{ kind: "skill", name: skill[1], via, ok }];
-  const play = /(?:^|\/)skills\/lead-mode\/playbooks\/([\w.-]+\.md)$/.exec(path ?? "");
+  const play = /(?:^|\/)skills\/lead-mode\/playbooks\/([\w.-]+\.md)$/.exec(path);
   return play ? [{ kind: "playbook", file: play[1], text, ok }] : [];
 }
 
