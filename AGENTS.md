@@ -20,7 +20,8 @@
 
 ```sh
 npm install
-npm run check      # typecheck + tests
+npm run check         # typecheck + tests
+npm run build:skills  # regenerate skills/ and generated agents/ from vendor/ + skill-overlays/
 ```
 
 ## Model gateway
