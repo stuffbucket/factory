@@ -1,21 +1,24 @@
 # Telemetry
 
-Telemetry extensions report the harness's own performance in real time:
+Two extensions report the harness's own performance in real time:
 
 | Extension | Sends | To |
 |---|---|---|
 | `extensions/telemetry-logs` | one JSON record per lifecycle event | VictoriaLogs `/insert/jsonline` |
+| `extensions/telemetry-metrics` | counters, histograms, heartbeat | VictoriaMetrics `/api/v1/import/prometheus` |
 
 Start the backends with `docker compose -f ops/victoria/docker-compose.yml up -d` (see `ops/victoria/README.md`).
-They are fire-and-forget: they never throw into pi, never block a turn on the network, and do nothing useful (but no harm) when the backends are down. Dropped records are counted (`lib/telemetry.ts` `droppedCounts()`).
+Both extensions are fire-and-forget: they never throw into pi, never block a turn on the network, and do nothing useful (but no harm) when the backends are down. Dropped records are counted in `factory_telemetry_dropped_total{signal}`.
 
 ## Configuration
 
 | Env | Default | Effect |
 |---|---|---|
-| `FACTORY_TELEMETRY` | on | `0` disables telemetry extensions |
+| `FACTORY_TELEMETRY` | on | `0` disables both extensions |
 | `FACTORY_TELEMETRY_CONTENT` | off | `1` adds prompts, tool args, tool output and assistant text (truncated to 4000 chars) to logs |
 | `FACTORY_VLOGS_URL` | `http://127.0.0.1:9428` | VictoriaLogs base URL |
+| `FACTORY_VM_URL` | `http://127.0.0.1:8428` | VictoriaMetrics base URL |
+| `FACTORY_METRICS_INTERVAL_MS` | `10000` | metrics push interval |
 | `FACTORY_ID` | hostname | which factory |
 | `FACTORY_AGENT_ID` | `pi-<pid>-<random>` | this agent |
 | `FACTORY_PARENT_AGENT_ID` | unset | the agent that spawned this one |
@@ -57,6 +60,30 @@ VictoriaLogs stream = `{factory_id, agent_id}` (one stream per agent process). E
 
 Every record during a turn carries `turn_index`. `_msg` is a short human summary (`tool_end bash ok 13ms`).
 
+## Metrics
+
+All carry `factory_id`, `agent_id` and, when set, `parent_agent_id`, `herdr_terminal`, `herdr_session`.
+
+| Metric | Type | Labels |
+|---|---|---|
+| `factory_up` | gauge, 1 while running, 0 on shutdown | |
+| `factory_agent_info` | gauge, always 1 | `session_id`, `cwd`, `branch`, `model` |
+| `factory_turns_total` | counter | `outcome` |
+| `factory_tool_calls_total` | counter | `tool`, `outcome=ok\|error` |
+| `factory_tool_duration_seconds` | histogram | `tool` |
+| `factory_llm_tokens_total` | counter | `model`, `kind=input\|output\|cache_read\|cache_write` |
+| `factory_llm_cost_usd_total` | counter | `model` |
+| `factory_llm_requests_total` | counter | `model`, `stop_reason` |
+| `factory_llm_request_duration_seconds` | histogram | `model` |
+| `factory_agent_runs_total` | counter | `outcome=completed\|aborted\|error` |
+| `factory_agent_run_duration_seconds` | histogram | `outcome` |
+| `factory_errors_total` | counter | `kind=tool\|llm\|provider_http\|compaction` |
+| `factory_telemetry_dropped_total` | counter | `signal=logs\|metrics` |
+
+Format: Prometheus text exposition, pushed with explicit timestamps. It keeps Prometheus counter/histogram semantics, so `rate()`, `increase()` and `histogram_quantile()` work unchanged, and label sets map one-to-one (Influx line protocol would turn fields into `measurement_field` names and lose the histogram convention). Counters are cumulative per process; each new series is first pushed with a 0 sample at its creation time so `increase()` counts short-lived agents exactly.
+
+Note: VictoriaMetrics instant queries skip the newest 30s (`-search.latencyOffset`).
+
 ## Queries
 
 ### LogsQL (VictoriaLogs, `curl http://127.0.0.1:9428/select/logsql/query -d 'query=...'` or the UI)
@@ -94,4 +121,47 @@ _time:24h event:llm_response | stats by (session_id, model) sum(input_tokens) in
 Run time per agent (with its parent):
 ```
 _time:24h event:agent_settled | stats by (agent_id, parent_agent_id) count() runs, avg(duration_ms) avg_run_ms
+```
+
+### MetricsQL (VictoriaMetrics, `curl 'http://127.0.0.1:8428/api/v1/query' --data-urlencode 'query=...'` or VMUI)
+
+Tool p95 latency:
+```
+histogram_quantile(0.95, sum by (tool, le) (increase(factory_tool_duration_seconds_bucket[1h])))
+```
+
+Tokens per minute by model and kind:
+```
+sum by (model, kind) (increase(factory_llm_tokens_total[5m])) / 5
+```
+
+Cost per agent run:
+```
+sum(increase(factory_llm_cost_usd_total[1h])) / sum(increase(factory_agent_runs_total[1h]))
+```
+
+Tool error rate:
+```
+sum(increase(factory_tool_calls_total{outcome="error"}[1h])) / sum(increase(factory_tool_calls_total[1h]))
+```
+
+Errors by kind:
+```
+sum by (kind) (increase(factory_errors_total[1h]))
+```
+
+Active agents (by parent):
+```
+count by (parent_agent_id) (last_over_time(factory_up[1m]) == 1)
+```
+
+Agent run duration p50 and LLM request p95:
+```
+histogram_quantile(0.5, sum by (le) (increase(factory_agent_run_duration_seconds_bucket[1h])))
+histogram_quantile(0.95, sum by (model, le) (increase(factory_llm_request_duration_seconds_bucket[1h])))
+```
+
+Is telemetry losing data?
+```
+sum by (agent_id, signal) (factory_telemetry_dropped_total) > 0
 ```
