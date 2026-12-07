@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { childAgentEnv, gitBranch, hostFactoryId, identity, isFactoryLead, processIdentity } from "./identity.ts";
+import { ADHOC, childAgentEnv, gitBranch, identity, isFactoryLead, processIdentity } from "./identity.ts";
 
 describe("identity", () => {
   it("prefers env vars", () => {
@@ -11,25 +11,22 @@ describe("identity", () => {
       FACTORY_ID: "fac",
       FACTORY_AGENT_ID: "agent-7",
       FACTORY_PARENT_AGENT_ID: "lead-1",
+      FACTORY_RUN: " run-1 ",
       HC_TERMINAL_ID: "web-2",
       HC_SESSION: "default",
     });
-    assert.deepEqual(id, { factory_id: "fac", agent_id: "agent-7", parent_agent_id: "lead-1", herdr_terminal: "web-2", herdr_session: "default" });
+    assert.deepEqual(id, { factory_id: "fac", agent_id: "agent-7", parent_agent_id: "lead-1", run: "run-1", herdr_terminal: "web-2", herdr_session: "default" });
   });
 
-  it("falls back to hostname and a per-process generated agent id", () => {
+  it("falls back to `adhoc` and a per-process generated agent id", () => {
     const a = processIdentity({});
     const b = processIdentity({});
-    assert.equal(a.factory_id, hostFactoryId());
+    assert.equal(a.factory_id, ADHOC);
+    assert.equal(a.run, undefined);
     assert.match(a.agent_id, /^pi-\d+-[0-9a-f]{6}$/);
     assert.equal(a.agent_id, b.agent_id, "agent id must be stable within a process");
     assert.equal(a.parent_agent_id, undefined);
     assert.equal(a.herdr_terminal, undefined);
-  });
-
-  it("derives a label-safe factory id from a hostname", () => {
-    assert.equal(hostFactoryId("Brians-MacBook-Pro.local"), "brians-macbook-pro");
-    assert.equal(hostFactoryId("..."), "factory");
   });
 
   it("reads git branch from HEAD, including worktree .git files", () => {
@@ -73,5 +70,6 @@ describe("identity", () => {
 
   it("childAgentEnv links a child back to this agent", () => {
     assert.deepEqual(childAgentEnv({ factory_id: "f", agent_id: "a" }), { FACTORY_ID: "f", FACTORY_PARENT_AGENT_ID: "a" });
+    assert.deepEqual(childAgentEnv({ factory_id: ADHOC, agent_id: "a" }), { FACTORY_PARENT_AGENT_ID: "a" }, "adhoc is never passed on as an explicit FACTORY_ID");
   });
 });

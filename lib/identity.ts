@@ -6,19 +6,20 @@
  */
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 type Env = Record<string, string | undefined>;
 
 /** Labels fixed for the life of the process. */
 export interface ProcessIdentity {
-  /** Which factory (machine or deployment). Env FACTORY_ID, else derived from the hostname. */
+  /** Which factory. Env FACTORY_ID, else `adhoc`. */
   factory_id: string;
   /** This pi process. Env FACTORY_AGENT_ID, else generated once per process. */
   agent_id: string;
   /** The agent that spawned this one. Env FACTORY_PARENT_AGENT_ID. */
   parent_agent_id?: string;
+  /** The worker run this process belongs to. Env FACTORY_RUN; absent when pi runs without bin/factory. */
+  run?: string;
   /** herdr-core terminal address (HC_TERMINAL_ID) when running under `hc`. */
   herdr_terminal?: string;
   /** herdr-core session (HC_SESSION) when running under `hc`. */
@@ -47,11 +48,8 @@ function clean(value: string | undefined): string | undefined {
   return v ? v : undefined;
 }
 
-/** Hostname, lowercased, without a trailing `.local`/domain, safe as a label value. */
-export function hostFactoryId(host = hostname()): string {
-  const short = host.toLowerCase().split(".")[0] ?? "";
-  return short.replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "factory";
-}
+/** The factory_id of a process nobody configured. */
+export const ADHOC = "adhoc";
 
 function firstEnv(env: Env, names: string[]): string | undefined {
   for (const name of names) {
@@ -67,11 +65,13 @@ const HERDR_SESSION_VARS = ["HC_SESSION", "HERDR_SESSION"];
 
 export function processIdentity(env: Env = process.env): ProcessIdentity {
   const id: ProcessIdentity = {
-    factory_id: clean(env.FACTORY_ID) ?? hostFactoryId(),
+    factory_id: clean(env.FACTORY_ID) ?? ADHOC,
     agent_id: clean(env.FACTORY_AGENT_ID) ?? generatedAgentId(),
   };
   const parent = clean(env.FACTORY_PARENT_AGENT_ID);
   if (parent) id.parent_agent_id = parent;
+  const run = clean(env.FACTORY_RUN);
+  if (run) id.run = run;
   const terminal = firstEnv(env, HERDR_TERMINAL_VARS);
   if (terminal) id.herdr_terminal = terminal;
   const session = firstEnv(env, HERDR_SESSION_VARS);
@@ -183,5 +183,7 @@ export function identity(ctx: IdentityContext | undefined, base: ProcessIdentity
  * The child generates its own agent_id unless the spawner also sets FACTORY_AGENT_ID.
  */
 export function childAgentEnv(base: ProcessIdentity = getProcessIdentity()): Record<string, string> {
+  // A child given FACTORY_ID=adhoc would look configured to swarm-claim; it derives `adhoc` itself.
+  if (base.factory_id === ADHOC) return { FACTORY_PARENT_AGENT_ID: base.agent_id };
   return { FACTORY_ID: base.factory_id, FACTORY_PARENT_AGENT_ID: base.agent_id };
 }

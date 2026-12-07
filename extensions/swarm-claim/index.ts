@@ -36,8 +36,8 @@ export function leaseStore(cwd: string, factoryId: string, env = process.env): L
 }
 
 export default function (pi: ExtensionAPI) {
-  // identity.ts falls back to the hostname, which two factories on one host would share (and then
-  // adopt each other's leases), so the swarm only runs with an explicit FACTORY_ID.
+  // identity.ts falls back to the id `adhoc`, which every un-configured run shares (and they would
+  // then adopt each other's leases), so the swarm only runs with an explicit FACTORY_ID.
   const id = getProcessIdentity();
   const owner = process.env.FACTORY_ID?.trim() ? id.factory_id : undefined;
   // Subagents inherit FACTORY_ID; only the factory's lead process may adopt, renew or release its leases (#27).

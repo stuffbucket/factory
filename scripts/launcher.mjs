@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -77,12 +77,22 @@ export function ensureAgentDir(env = process.env, root = ROOT) {
 	return warnings;
 }
 
-/** The pi command line and environment for `factory <args>`. */
-export function buildLaunch(args, env = process.env, pi = findPi()) {
+/** A run id for pi started without the worker: `<cwd basename>-<UTC yyyymmddThhmmssZ>`. */
+export function adhocRun(cwd, now) {
+	const label = basename(cwd)
+		.replace(/[^A-Za-z0-9._-]+/g, "-")
+		.replace(/^-+|-+$/g, "")
+		.slice(0, 32);
+	return `${label || "root"}-${now.toISOString().replace(/[-:]|\.\d+/g, "")}`;
+}
+
+/** The pi command line and environment for `factory <args>`. An existing FACTORY_RUN wins. */
+export function buildLaunch(args, env = process.env, pi = findPi(), now = new Date(), cwd = process.cwd()) {
+	const run = env.FACTORY_RUN?.trim() ? {} : { FACTORY_RUN: adhocRun(cwd, now) };
 	return {
 		command: process.execPath,
 		args: [pi.cli, ...args],
-		env: { ...env, PI_CODING_AGENT_DIR: agentDir(env) },
+		env: { ...env, ...run, PI_CODING_AGENT_DIR: agentDir(env) },
 	};
 }
 

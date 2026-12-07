@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { agentDir, buildLaunch, DEFAULT_MODEL, ensureAgentDir, factoryHome, findPi, mergeSettings, ROOT } from "./launcher.mjs";
+import { adhocRun, agentDir, buildLaunch, DEFAULT_MODEL, ensureAgentDir, factoryHome, findPi, mergeSettings, ROOT } from "./launcher.mjs";
 import { versionAtLeast } from "./doctor.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "factory-launcher-"));
@@ -21,6 +21,26 @@ describe("launcher", () => {
 		assert.deepEqual(launch.args, ["/pi/cli.js", "--no-session", "-p", "hi there"]);
 		assert.equal(launch.env.PI_CODING_AGENT_DIR, "/x/agent");
 		assert.equal(launch.env.KEEP, "1");
+	});
+
+	test("adhocRun is the label-safe cwd basename and a UTC stamp", () => {
+		const now = new Date("2026-03-04T05:06:07.890Z");
+		const cases = [
+			["/work/factory", "factory-20260304T050607Z"],
+			["/work/my repo (2)", "my-repo-2-20260304T050607Z"],
+			["/", "root-20260304T050607Z"],
+			["/work/" + "x".repeat(40), `${"x".repeat(32)}-20260304T050607Z`],
+		];
+		for (const [cwd, want] of cases) assert.equal(adhocRun(cwd, now), want, cwd);
+	});
+
+	test("buildLaunch sets FACTORY_RUN when absent or blank, keeps it when present, and never sets FACTORY_ID", () => {
+		const now = new Date("2026-03-04T05:06:07Z");
+		const pi = { cli: "/pi/cli.js" };
+		assert.equal(buildLaunch([], {}, pi, now, "/work/w").env.FACTORY_RUN, "w-20260304T050607Z");
+		assert.equal(buildLaunch([], { FACTORY_RUN: " " }, pi, now, "/work/w").env.FACTORY_RUN, "w-20260304T050607Z");
+		assert.equal(buildLaunch([], { FACTORY_RUN: "r-1" }, pi, now, "/work/w").env.FACTORY_RUN, "r-1");
+		assert.equal("FACTORY_ID" in buildLaunch([], {}, pi, now, "/work/w").env, false);
 	});
 
 	test("findPi resolves the pinned local pi", () => {
