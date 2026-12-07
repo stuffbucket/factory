@@ -1,0 +1,356 @@
+{
+	"generatedBy": "scripts/build-skills.mjs",
+	"note": "Sources are vendored upstreams; see vendor/*/UPSTREAM.md. Rules: skill-overlays/rules.mjs.",
+	"skills": [
+		{
+			"name": "architect",
+			"from": "pstack/architect"
+		},
+		{
+			"name": "arena",
+			"from": "pstack/arena"
+		},
+		{
+			"name": "ast-grep",
+			"from": "noodle/ast-grep"
+		},
+		{
+			"name": "automate-me",
+			"from": "pstack/automate-me"
+		},
+		{
+			"name": "brain",
+			"from": "noodle/brain"
+		},
+		{
+			"name": "check-compiler-errors",
+			"from": "cursor-team-kit/check-compiler-errors"
+		},
+		{
+			"name": "cli-for-agents",
+			"from": "cli-for-agent/cli-for-agents"
+		},
+		{
+			"name": "commit",
+			"from": "noodle/commit"
+		},
+		{
+			"name": "continual-learning",
+			"from": "continual-learning/continual-learning"
+		},
+		{
+			"name": "control-cli",
+			"from": "cursor-team-kit/control-cli"
+		},
+		{
+			"name": "control-ui",
+			"from": "cursor-team-kit/control-ui"
+		},
+		{
+			"name": "create-learning-path",
+			"from": "teaching/create-learning-path"
+		},
+		{
+			"name": "debugging",
+			"from": "noodle/debugging"
+		},
+		{
+			"name": "deslop",
+			"from": "cursor-team-kit/deslop"
+		},
+		{
+			"name": "figure-it-out",
+			"from": "pstack/figure-it-out"
+		},
+		{
+			"name": "fix-ci",
+			"from": "cursor-team-kit/fix-ci"
+		},
+		{
+			"name": "fix-merge-conflicts",
+			"from": "cursor-team-kit/fix-merge-conflicts"
+		},
+		{
+			"name": "frontend-design",
+			"from": "noodle/frontend-design"
+		},
+		{
+			"name": "get-pr-comments",
+			"from": "cursor-team-kit/get-pr-comments"
+		},
+		{
+			"name": "go-best-practices",
+			"from": "noodle/go-best-practices"
+		},
+		{
+			"name": "how",
+			"from": "pstack/how"
+		},
+		{
+			"name": "interaction-design",
+			"from": "noodle/interaction-design"
+		},
+		{
+			"name": "interrogate",
+			"from": "pstack/interrogate"
+		},
+		{
+			"name": "lead-mode",
+			"from": "pstack/lead-mode"
+		},
+		{
+			"name": "loop-on-ci",
+			"from": "cursor-team-kit/loop-on-ci"
+		},
+		{
+			"name": "make-interfaces-feel-better",
+			"from": "noodle/make-interfaces-feel-better"
+		},
+		{
+			"name": "make-pr-easy-to-review",
+			"from": "cursor-team-kit/make-pr-easy-to-review"
+		},
+		{
+			"name": "meditate",
+			"from": "noodle/meditate"
+		},
+		{
+			"name": "new-branch-and-pr",
+			"from": "cursor-team-kit/new-branch-and-pr"
+		},
+		{
+			"name": "noodle-reflect",
+			"from": "noodle/reflect"
+		},
+		{
+			"name": "oops",
+			"from": "noodle/oops"
+		},
+		{
+			"name": "plan",
+			"from": "noodle/plan"
+		},
+		{
+			"name": "principle-boundary-discipline",
+			"from": "pstack/principle-boundary-discipline"
+		},
+		{
+			"name": "principle-build-the-lever",
+			"from": "pstack/principle-build-the-lever"
+		},
+		{
+			"name": "principle-encode-lessons-in-structure",
+			"from": "pstack/principle-encode-lessons-in-structure"
+		},
+		{
+			"name": "principle-exhaust-the-design-space",
+			"from": "pstack/principle-exhaust-the-design-space"
+		},
+		{
+			"name": "principle-experience-first",
+			"from": "pstack/principle-experience-first"
+		},
+		{
+			"name": "principle-fix-root-causes",
+			"from": "pstack/principle-fix-root-causes"
+		},
+		{
+			"name": "principle-foundational-thinking",
+			"from": "pstack/principle-foundational-thinking"
+		},
+		{
+			"name": "principle-guard-the-context-window",
+			"from": "pstack/principle-guard-the-context-window"
+		},
+		{
+			"name": "principle-laziness-protocol",
+			"from": "pstack/principle-laziness-protocol"
+		},
+		{
+			"name": "principle-make-operations-idempotent",
+			"from": "pstack/principle-make-operations-idempotent"
+		},
+		{
+			"name": "principle-migrate-callers-then-delete-legacy-apis",
+			"from": "pstack/principle-migrate-callers-then-delete-legacy-apis"
+		},
+		{
+			"name": "principle-minimize-reader-load",
+			"from": "pstack/principle-minimize-reader-load"
+		},
+		{
+			"name": "principle-never-block-on-the-human",
+			"from": "pstack/principle-never-block-on-the-human"
+		},
+		{
+			"name": "principle-outcome-oriented-execution",
+			"from": "pstack/principle-outcome-oriented-execution"
+		},
+		{
+			"name": "principle-prove-it-works",
+			"from": "pstack/principle-prove-it-works"
+		},
+		{
+			"name": "principle-redesign-from-first-principles",
+			"from": "pstack/principle-redesign-from-first-principles"
+		},
+		{
+			"name": "principle-separate-before-serializing-shared-state",
+			"from": "pstack/principle-separate-before-serializing-shared-state"
+		},
+		{
+			"name": "principle-sequence-verifiable-units",
+			"from": "pstack/principle-sequence-verifiable-units"
+		},
+		{
+			"name": "principle-subtract-before-you-add",
+			"from": "pstack/principle-subtract-before-you-add"
+		},
+		{
+			"name": "principle-type-system-discipline",
+			"from": "pstack/principle-type-system-discipline"
+		},
+		{
+			"name": "react-best-practices",
+			"from": "noodle/react-best-practices"
+		},
+		{
+			"name": "refine",
+			"from": "noodle/refine"
+		},
+		{
+			"name": "reflect",
+			"from": "pstack/reflect"
+		},
+		{
+			"name": "review",
+			"from": "noodle/review"
+		},
+		{
+			"name": "review-and-ship",
+			"from": "cursor-team-kit/review-and-ship"
+		},
+		{
+			"name": "ruminate",
+			"from": "noodle/ruminate"
+		},
+		{
+			"name": "run-learning-retrospective",
+			"from": "teaching/run-learning-retrospective"
+		},
+		{
+			"name": "run-smoke-tests",
+			"from": "cursor-team-kit/run-smoke-tests"
+		},
+		{
+			"name": "setup-pstack",
+			"from": "pstack/setup-pstack",
+			"overlay": [
+				"SKILL.md"
+			]
+		},
+		{
+			"name": "show-me-your-work",
+			"from": "pstack/show-me-your-work"
+		},
+		{
+			"name": "skill-creator",
+			"from": "noodle/skill-creator"
+		},
+		{
+			"name": "tdd",
+			"from": "pstack/tdd"
+		},
+		{
+			"name": "thermo-nuclear-code-quality-review",
+			"from": "thermos/thermo-nuclear-code-quality-review"
+		},
+		{
+			"name": "thermo-nuclear-review",
+			"from": "thermos/thermo-nuclear-review"
+		},
+		{
+			"name": "thermos",
+			"from": "thermos/thermos"
+		},
+		{
+			"name": "todo",
+			"from": "noodle/todo"
+		},
+		{
+			"name": "ts-best-practices",
+			"from": "noodle/ts-best-practices"
+		},
+		{
+			"name": "typescript-best-practices",
+			"from": "pstack/typescript-best-practices"
+		},
+		{
+			"name": "unslop",
+			"from": "pstack/unslop"
+		},
+		{
+			"name": "verify-this",
+			"from": "cursor-team-kit/verify-this"
+		},
+		{
+			"name": "weekly-review",
+			"from": "cursor-team-kit/weekly-review"
+		},
+		{
+			"name": "what-did-i-get-done",
+			"from": "cursor-team-kit/what-did-i-get-done"
+		},
+		{
+			"name": "why",
+			"from": "pstack/why"
+		},
+		{
+			"name": "workflow-from-chats",
+			"from": "cursor-team-kit/workflow-from-chats"
+		}
+	],
+	"agents": [
+		{
+			"name": "agents-memory-updater",
+			"from": "continual-learning/agents-memory-updater"
+		},
+		{
+			"name": "ci-watcher",
+			"from": "cursor-team-kit/ci-watcher"
+		},
+		{
+			"name": "thermo-nuclear-code-quality-review-subagent",
+			"from": "thermos/thermo-nuclear-code-quality-review-subagent"
+		},
+		{
+			"name": "thermo-nuclear-review-subagent",
+			"from": "thermos/thermo-nuclear-review-subagent"
+		}
+	],
+	"excludedSkills": {
+		"cursor-team-kit/pr-review-canvas": "Renders into a Cursor Canvas, which pi has no equivalent for.",
+		"cursor-team-kit/thermo-nuclear-code-quality-review": "Byte-identical duplicate of thermos/thermo-nuclear-code-quality-review; the thermos copy ships next to the thermos skill that drives it.",
+		"orchestrate/orchestrate": "Spawns Cursor cloud agents through @cursor/sdk and needs a Cursor API key; nothing to run against outside Cursor.",
+		"noodle/unslop": "Name collision with pstack/unslop. pstack's is the later revision of the same text and is the one lead-mode routes to.",
+		"noodle/noodle": "Operates the Noodle CLI and .noodle.toml; factory does not run Noodle.",
+		"noodle/schedule": "Noodle's order scheduler (.noodle/mise.json, orders-next.json); Noodle-runtime only.",
+		"noodle/quality": "Noodle post-cook stage gate that emits Noodle stage_message events; Noodle-runtime only.",
+		"noodle/execute": "Built on `noodle worktree` and `noodle event emit`; lead-mode playbooks cover implementation.",
+		"noodle/worktree": "Every step is a `noodle worktree` command; factory's worktree rules live in AGENTS.md and runtime-conventions.",
+		"noodle/testing": "TDD for Noodle's own Go fixture layout (testdata/), not a general workflow.",
+		"noodle/codex": "Delegates to the Codex CLI; factory delegates through pi's subagent tool and the Maximal model seats.",
+		"noodle/adversarial-review": "Hard-requires shelling out to the `codex`/`claude` CLIs and forbids subagents; pstack's interrogate/arena give cross-model review on factory's seats.",
+		"noodle/find-skills": "Installs third-party skills ad hoc, bypassing factory's vendor-plus-overlay policy."
+	},
+	"renamedSkills": {
+		"noodle/reflect": {
+			"to": "noodle-reflect",
+			"why": "Name collision with pstack/reflect (transcript review with reviewer subagents), which lead-mode routes to. Noodle's persists learnings into the brain/ vault, a different job, so it ships under a prefixed name."
+		}
+	},
+	"excludedAgents": {
+		"pstack/lead-agent": "Replaced by the hand-written agents/lead-agent.md.",
+		"cursor-team-kit/thermo-nuclear-code-quality-review": "Same role as thermos/thermo-nuclear-code-quality-review-subagent, which thermos names; shipping both would duplicate the reviewer."
+	}
+}
