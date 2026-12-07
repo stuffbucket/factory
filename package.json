@@ -8,6 +8,7 @@
   "keywords": ["pi-package"],
   "engines": { "node": ">=22.19.0" },
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
     "check": "tsc --noEmit -p tsconfig.json && npm test",
     "test": "node --test --test-reporter=spec 'extensions/**/*.test.ts' 'scripts/**/*.test.mjs'"
   },

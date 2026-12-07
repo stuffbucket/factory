@@ -1,0 +1,85 @@
+name: pr-gate
+# Applies docs/risk-policy.md: low → label + auto-merge; needs-human → label, no auto-merge, sticky comment.
+on:
+  pull_request:
+    types: [opened, synchronize, edited, reopened, labeled]
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: pr-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  pr-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - id: risk
+        name: Classify risk
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          printf '%s\n' "$PR_BODY" > "$RUNNER_TEMP/body.md"
+          # Prefer the base branch's classifier so a PR cannot relax its own classification.
+          script="$RUNNER_TEMP/risk-check.mjs"
+          git show "$BASE:scripts/risk-check.mjs" > "$script" 2>/dev/null || script=scripts/risk-check.mjs
+          echo "classifier: $script"
+          set +e
+          node "$script" --base "$BASE" --head "$HEAD" --body-file "$RUNNER_TEMP/body.md" > "$RUNNER_TEMP/risk.json"
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/risk.json"
+      - name: Apply labels, auto-merge, sticky comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          CODE: ${{ steps.risk.outputs.code }}
+        run: |
+          R=$GITHUB_REPOSITORY; J=$RUNNER_TEMP/risk.json; C=$RUNNER_TEMP/comment.md
+          risk=$(jq -r .risk "$J")
+          gh label create risk:low -R "$R" --color 0e8a16 --description "Auto-merges on green CI (docs/risk-policy.md)" 2>/dev/null || true
+          gh label create needs-human -R "$R" --color d93f0b --description "A human decides (docs/risk-policy.md)" 2>/dev/null || true
+          if [ "$risk" = low ]; then add=risk:low; drop=needs-human; else add=needs-human; drop=risk:low; fi
+          gh api "repos/$R/issues/$PR/labels" -f "labels[]=$add" > /dev/null
+          gh api -X DELETE "repos/$R/issues/$PR/labels/$(jq -rn --arg s "$drop" '$s|@uri')" > /dev/null 2>&1 || true
+          if [ "$risk" = low ] && [ "$CODE" = 0 ] && [ "$DRAFT" != true ]; then
+            gh pr merge "$PR" -R "$R" --auto --squash
+          else
+            gh pr merge "$PR" -R "$R" --disable-auto 2>/dev/null || true
+          fi
+
+          marker='<!-- pr-gate -->'
+          id=$(gh api "repos/$R/issues/$PR/comments" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n1)
+          {
+            echo "$marker"
+            echo "### pr-gate: \`$risk\` · size $(jq .size "$J") (needs-human limit 300)"
+            if [ "$risk" = low ]; then
+              echo "No rule fires any more. Auto-merge follows the low-risk path."
+            else
+              echo "A human decides this PR; auto-merge is off. Rules that fired ([policy]($GITHUB_SERVER_URL/$R/blob/main/docs/risk-policy.md)):"
+              jq -r '.reasons[:30][] | "- `\(.)`"' "$J"
+            fi
+            jq -r '.warnings[] | "- warning: \(.)"' "$J"
+            [ "$(jq .sizeViolation "$J")" = true ] && echo "- **blocked: over 300 lines; split this PR.**"
+            [ "$(jq .missingEvidence "$J")" = true ] && echo "- **blocked: Evidence section missing or empty.**"
+            if [ "$risk" != low ]; then
+              echo; echo "**Decision checklist** (from the PR's Decision section):"
+              awk '/^#+ *Decision/{on=1;next} /^#+ /{on=0} on && /^[-*] /{sub(/^[-*] /,"- [ ] ");print}' "$RUNNER_TEMP/body.md"
+              echo "- [ ] Each fired rule is intended, the Evidence covers it, nothing unrelated rides along."
+            fi
+          } > "$C"
+          if [ -n "$id" ]; then gh api -X PATCH "repos/$R/issues/comments/$id" -F "body=@$C" > /dev/null
+          elif [ "$risk" != low ]; then gh api "repos/$R/issues/$PR/comments" -F "body=@$C" > /dev/null; fi
+          cat "$C"
+      - name: Enforce size and evidence
+        if: steps.risk.outputs.code != '0'
+        run: |
+          echo "::error::risk-check exited ${{ steps.risk.outputs.code }} (2 = needs-human PR over 300 lines, 3 = Evidence section missing)"
+          exit 1

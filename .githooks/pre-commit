@@ -1,0 +1,11 @@
+#!/bin/sh
+# One worktree per task (AGENTS.md). The primary checkout stays on main and is not committed to.
+git_dir=$(git rev-parse --path-format=absolute --git-dir) || exit 1
+common_dir=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
+if [ "$git_dir" = "$common_dir" ]; then
+	echo "pre-commit: this is factory's primary checkout, which stays on main. Commit in a task worktree." >&2
+	echo "  If another agent spawned you, don't create a worktree. Report your changed files to it and stop." >&2
+	echo "  If you lead this task, create its worktree and commit there:" >&2
+	echo "    git worktree add .claude/worktrees/<task> -b <type>/<task> origin/main" >&2
+	exit 1
+fi
