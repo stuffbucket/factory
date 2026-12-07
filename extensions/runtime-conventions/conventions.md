@@ -11,7 +11,7 @@ Many factory skills were written for Cursor. In pi, read them through these tran
 - **Skill locations.** Write new or personal skills to `.pi/skills/<name>/SKILL.md`. Never edit `vendor/` or the generated `skills/`.
 
 ## How work is done here
-Lead every task in the lead-mode style. A delegated subagent follows its brief instead. lead-mode is hidden from the skill list. Its file is `{{LEAD_MODE_SKILL}}`, or a user runs `/skill:lead-mode`, and the paths below are relative to its directory. A `<skill name="lead-mode">` block above means it is already loaded.
+Lead every task in the lead-mode style. A delegated subagent follows its brief instead. lead-mode is hidden from the skill list. Its file is `{{LEAD_MODE_SKILL}}`, or a user runs `/skill:lead-mode`, and the paths below are relative to its directory. A `<skill name="lead-mode">` block above means it is already loaded. In a factory worker, `lead-gate` blocks edits, subagents, commits and PRs until the rules due by then show in the transcript, and a blocked call's reason says what to write or read.
 - Read lead-mode, then its Principles section, before anything else.
 - Match a playbook, read its file (`playbooks/feature.md`, `bug-fix.md`, …) and copy its steps into the todo list, with the `checklist` tool if loaded, else a markdown checklist.
 - Use `architect` for code that crosses a function boundary, and `how` for nontrivial changes.
