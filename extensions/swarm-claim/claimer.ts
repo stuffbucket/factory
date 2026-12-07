@@ -52,7 +52,9 @@ export class Claimer {
         const m = ISSUE_KEY.exec(l.key);
         if (!m || l.owner !== this.o.owner || this.held.has(Number(m[1]))) continue;
         const lease = await this.o.store.acquire(l.key, this.o.owner);
-        if (lease) this.held.set(Number(m[1]), lease);
+        if (!lease) continue;
+        this.held.set(Number(m[1]), lease);
+        this.o.onEvent?.("renewed", lease);
       }
       return [...this.held.keys()];
     });
