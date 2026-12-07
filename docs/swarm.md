@@ -44,7 +44,7 @@ The swarm extensions log to VictoriaLogs with `factory_id, agent_id, parent_agen
 | Extension | Job | Hooks | Registers |
 |---|---|---|---|
 | `swarm-claim` | Hold leases on work items (`lease.ts`). | `session_start` re-adopts own leases. Timer renews them. `session_shutdown` releases leases whose work is not in a PR. | tools `swarm_claim` (next ready issue, or a given one) and `swarm_release`. Emits `swarm:lease-lost` on `pi.events`. |
-| `swarm-fence` | Stop work whose lease was lost. | `pi.events` `swarm:lease-lost`. `tool_call` blocks write/edit/bash for that issue. | Nothing. Runs `hc kill` by label `issue=<n>,factory_id=<id>`. |
+| `swarm-fence` | Stop work whose lease was lost. | `pi.events` `swarm:lease-*`. `tool_call` blocks write/edit/bash/subagent calls that name that issue, or all of them while no lease is held. | Nothing. Runs `hc kill` by label `issue=<n>,factory_id=<id>` and logs `swarm.lease.lost`. |
 | `swarm-handoff` | Turn a held lease into a PR record. | none | tool `swarm_handoff(issue, pr_url)`: renews the lease (fence), checks for a duplicate PR, labels `factory:in-review`, releases the lease. |
 | `swarm-presence` | Announce this factory and list peers. | `session_start` starts the heartbeat. `session_shutdown` deletes the presence ref. | command `/swarm-peers` |
 | `swarm-sweeper` | Delete leases whose issue is closed or merged. | Timer, staggered by a hash of FACTORY_ID. | Nothing. Deletes use CAS, so peers running it together is harmless. |
