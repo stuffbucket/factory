@@ -8,7 +8,7 @@
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getProcessIdentity, identity, modelLabel, type IdentityContext, type ProcessIdentity } from "../../lib/identity.ts";
-import { baseUrl, contentEnabled, postQuietly, recordDropped, telemetryEnabled, truncate } from "../../lib/telemetry.ts";
+import { baseUrl, contentEnabled, postQuietly, recordDropped, subscribeTelemetry, telemetryEnabled, truncate } from "../../lib/telemetry.ts";
 
 export interface TelemetryLogsOptions {
   /** VictoriaLogs base URL. Default: FACTORY_VLOGS_URL or http://127.0.0.1:9428. */
@@ -165,6 +165,7 @@ export function createTelemetryLogs(options: TelemetryLogsOptions = {}) {
       backoffMs: options.backoffMs ?? 5000,
     });
 
+    let lastCtx: IdentityContext | undefined;
     let turnIndex: number | undefined;
     let turnStartedAt: number | undefined;
     let runStartedAt: number | undefined;
@@ -181,12 +182,15 @@ export function createTelemetryLogs(options: TelemetryLogsOptions = {}) {
     const on = (name: string, fn: (event: any, ctx: any) => void | Promise<void>) => {
       (pi.on as (n: string, h: (e: any, c: any) => Promise<void>) => void)(name, async (event, ctx) => {
         try {
+          if (ctx) lastCtx = ctx;
           await fn(event, ctx);
         } catch {
           // Telemetry must never break the agent.
         }
       });
     };
+
+    subscribeTelemetry(pi.events, (f) => emit(lastCtx, f.event, f.msg, f.fields));
 
     on("session_start", (e, ctx) => emit(ctx, "session_start", `session_start ${e.reason}`, { reason: e.reason }));
 

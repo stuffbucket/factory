@@ -9,7 +9,7 @@
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getProcessIdentity, sessionIdentity, type IdentityContext, type ProcessIdentity } from "../../lib/identity.ts";
-import { baseUrl, droppedCounts, postQuietly, recordDropped, telemetryEnabled } from "../../lib/telemetry.ts";
+import { baseUrl, droppedCounts, postQuietly, recordDropped, subscribeTelemetry, telemetryEnabled } from "../../lib/telemetry.ts";
 import { Registry, type Labels, type Rendered } from "./registry.ts";
 
 export interface TelemetryMetricsOptions {
@@ -72,6 +72,12 @@ export function createTelemetryMetrics(options: TelemetryMetricsOptions = {}) {
       timer = setInterval(() => void push(), intervalMs);
       timer.unref?.();
     };
+
+    subscribeTelemetry(pi.events, (f) => {
+      if (!f.counter) return;
+      reg.inc(f.counter.name, f.counter.labels);
+      ensureTimer();
+    });
 
     const on = (name: string, fn: (event: any, ctx: any) => void | Promise<void>) => {
       (pi.on as (n: string, h: (e: any, c: any) => Promise<void>) => void)(name, async (event, ctx) => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { droppedCounts, resetDropped } from "../../lib/telemetry.ts";
+import { droppedCounts, publishTelemetry, resetDropped } from "../../lib/telemetry.ts";
 import { captureServer, deadUrl, driveRun, fakePi, type CaptureServer } from "../../lib/testing.ts";
 import { createTelemetryLogs, insertUrl, LogShipper } from "./index.ts";
 
@@ -138,6 +138,22 @@ describe("telemetry-logs", () => {
     assert.deepEqual(results, [undefined]);
     await pi.emit("session_shutdown", { reason: "quit" });
     assert.equal(droppedCounts().logs, 2);
+  });
+
+  it("ships facts published on factory:telemetry with identity, and a fact cannot override identity", async () => {
+    const pi = fakePi();
+    createTelemetryLogs({ url: server.url, identity, flushIntervalMs: 60_000 })(pi.api);
+    await pi.emit("session_start", { reason: "startup" });
+    publishTelemetry(pi.events, { event: "skill_loaded", msg: "skill_loaded s SKILL.md read", fields: { skill: "s", file: "SKILL.md", agent_id: "evil", factory_id: "evil" } });
+    await pi.emit("session_shutdown", { reason: "quit" });
+
+    const rec = records(server).find((r) => r.event === "skill_loaded")!;
+    assert.equal(rec._msg, "skill_loaded s SKILL.md read");
+    assert.equal(rec.skill, "s");
+    assert.equal(rec.file, "SKILL.md");
+    assert.equal(rec.factory_id, "test-factory");
+    assert.equal(rec.agent_id, "agent-1");
+    assert.equal(rec.session_id, "sess-test-1");
   });
 
   it("malformed events do not throw", async () => {

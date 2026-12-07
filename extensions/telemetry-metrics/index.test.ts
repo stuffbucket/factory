@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { droppedCounts, recordDropped, resetDropped } from "../../lib/telemetry.ts";
+import { droppedCounts, publishTelemetry, recordDropped, resetDropped } from "../../lib/telemetry.ts";
 import { captureServer, deadUrl, driveRun, fakePi, type CaptureServer } from "../../lib/testing.ts";
 import { createTelemetryMetrics } from "./index.ts";
 import { Registry, renderLabels } from "./registry.ts";
@@ -111,6 +111,25 @@ describe("telemetry-metrics", () => {
 
     const first = parse(server.requests[0]!.body);
     assert.equal(find(first, "factory_up")!.value, 1);
+  });
+
+  it("counts the counter on a fact published on factory:telemetry, with identity labels", async () => {
+    const pi = fakePi();
+    createTelemetryMetrics({ url: server.url, identity, intervalMs: 60_000 })(pi.api);
+    const fact = {
+      event: "skill_loaded",
+      msg: "skill_loaded s SKILL.md read",
+      fields: {},
+      counter: { name: "factory_skill_loads_total", labels: { skill: "s", file: "SKILL.md", via: "read", agent_id: "evil" } },
+    };
+    publishTelemetry(pi.events, fact);
+    publishTelemetry(pi.events, fact);
+    await pi.emit("session_shutdown", { reason: "quit" });
+
+    const s = find(parse(server.requests.at(-1)!.body), "factory_skill_loads_total", { skill: "s", file: "SKILL.md", via: "read" })!;
+    assert.equal(s.value, 2);
+    assert.equal(s.labels.factory_id, "test-factory");
+    assert.equal(s.labels.agent_id, "agent-1");
   });
 
   it("reports drops recorded by other telemetry extensions", async () => {
