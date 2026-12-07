@@ -35,7 +35,8 @@ export const CROSS_LINES = 50;
  * )} Event
  * @typedef {{ sessionId: string, cwd?: string, factoryId?: string, run?: string, endedAt: string, events: Event[] }} Trace
  * @typedef {{ result: "pass" | "fail" | "n/a", reason: string }} Verdict
- * @typedef {{ id: string, name: string, description: string, quote: string, check: (t: Trace, c: Ctx) => Verdict }} Rule
+ * @typedef {{ id: string, name: string, description: string, quote: string, check: (t: Trace, c: Ctx) => Verdict, due?: (e: Event) => boolean }} Rule
+ *   `due` matches the pending event by which the rule must already pass; extensions/lead-gate checks it then.
  * @typedef {{ root: string, skillLines: string[], principles: { name: string, slug: string, line: string }[], agents: Set<string>, prBody?: string, prBodyGap?: string, prSize?: { files: number, lines: number } }} Ctx
  */
 
@@ -55,6 +56,11 @@ export function parseTranscript(text) {
       console.error(`lead-conformance: dropped the truncated last line (${i + 1})`);
     }
   });
+  return traceOf(entries);
+}
+
+/** @returns {Trace} from parsed session entries, header first: a transcript's lines or a live session's header and branch. */
+export function traceOf(entries) {
   const header = entries[0];
   if (header?.type !== "session") throw new Error("not a pi session transcript (no session header)");
   const byId = new Map(entries.filter((e) => e.id).map((e) => [e.id, e]));
@@ -96,7 +102,8 @@ function leaves(value) {
   return value && typeof value === "object" ? Object.values(value).flatMap(leaves) : [];
 }
 
-function callEvents({ name, arguments: args = {} }, res) {
+/** @returns {Event[]} */
+export function callEvents({ name, arguments: args = {} }, res) {
   const ok = !!res && !res.isError;
   const out = textOf(res?.content);
   if (name === "read") return loadEvent(args.path, out, ok, "read");
@@ -245,6 +252,8 @@ const at = (t, pred) => {
 };
 const loaded = (name) => (e) => e.kind === "skill" && e.ok && e.name === name;
 const isMutation = (e) => e.kind === "mutate" || e.kind === "commit" || e.kind === "push" || e.kind === "pr-create";
+// A `gh pr create` the gate blocked comes back as an error result; that PR was never opened.
+const isPrOpened = (e) => e.kind === "pr-create" && e.ok;
 const isShip = (e) => e.kind === "commit" || e.kind === "push" || e.kind === "pr-create";
 const isChecks = (e) => e.kind === "pr-checks" || (e.kind === "subagent" && e.agents.includes("ci-watcher"));
 const isCommit = (e) => e.kind === "commit" && e.ok;
@@ -257,7 +266,7 @@ export function stepsOf(markdown) {
   return [...markdown.matchAll(/^(\d+)\.\s+(.+)$/gm)].map(([, n, line]) => {
     const key = /^.*?[.!?](?=\s|$)/.exec(line)?.[0] ?? line;
     const anchors = [...key.replace(/\([^)]*\)/g, "").matchAll(/`([^`]+)`|\*\*([^*]+)\*\*/g)].map((m) => norm(m[1] ?? m[2]));
-    return { n: Number(n), key, anchors, words: stems(key.replace(/[`*]/g, "")) };
+    return { n: Number(n), line, key, anchors, words: stems(key.replace(/[`*]/g, "")) };
   });
 }
 
@@ -289,6 +298,17 @@ export function coveredSteps(steps, text) {
   };
   const missing = steps.filter((s) => !items.some((it) => has(s, it)));
   return { covered: steps.filter((s) => !missing.includes(s)).map((s) => s.n), missing };
+}
+
+/** The first playbook read (opening-a-pr.md is run from inside one), its steps, and those missing from the checklist written after the read. */
+export function playbookGap(t, ctx) {
+  const i = t.events.findIndex((e) => e.kind === "playbook" && e.ok && e.file !== "opening-a-pr.md");
+  if (i < 0) return undefined;
+  const file = t.events[i].file;
+  let steps = stepsOf(t.events[i].text);
+  if (!steps.length) steps = stepsOf(readFileSync(join(ctx.root, "skills/lead-mode/playbooks", file), "utf8"));
+  const text = t.events.slice(i).flatMap((e) => (e.kind === "say" ? [e.text] : [])).join("\n");
+  return { file, steps, ...coveredSteps(steps, text) };
 }
 
 /** Files and lines the lead changed, "unknown" when it committed without a stat line, undefined when it changed nothing. */
@@ -346,15 +366,13 @@ export const RULES = [
     name: "playbook-copied",
     description: "every step of the matched playbook appears in the checklist",
     quote: "Your first todolist actions are the matched playbook's steps, copied in verbatim",
+    // Plain bash (`git worktree add`, `pnpm install`) stays free so setup can come before the playbook.
+    due: (e) => (e.kind === "mutate" && e.tool !== "bash") || e.kind === "subagent" || isShip(e),
     check(t, ctx) {
-      const i = t.events.findIndex((e) => e.kind === "playbook" && e.ok && e.file !== "opening-a-pr.md");
-      if (i < 0) return na("no playbook was read");
-      const file = t.events[i].file;
-      let steps = stepsOf(t.events[i].text);
-      if (!steps.length) steps = stepsOf(readFileSync(join(ctx.root, "skills/lead-mode/playbooks", file), "utf8"));
+      const gap = playbookGap(t, ctx);
+      if (!gap) return na("no playbook was read");
+      const { file, steps, missing } = gap;
       if (!steps.length) return na(`${file} has no numbered steps`);
-      const text = t.events.slice(i).flatMap((e) => (e.kind === "say" ? [e.text] : [])).join("\n");
-      const { missing } = coveredSteps(steps, text);
       if (!missing.length) return pass(`all ${steps.length} steps of ${file} are in the checklist`);
       return fail(`${file} ${missing.map((s) => `step ${s.n} (${s.anchors.join(" + ") || s.key.slice(0, 40)})`).join(", ")} not in the checklist`);
     },
@@ -395,8 +413,9 @@ export const RULES = [
     name: "unslop-on-prose",
     description: "unslop is loaded before the PR is opened",
     quote: "Any prose surface → the **unslop** skill",
+    due: (e) => e.kind === "pr-create",
     check(t) {
-      const p = at(t, (e) => e.kind === "pr-create");
+      const p = at(t, isPrOpened);
       if (p === Infinity) return na("no PR was opened");
       return at(t, loaded("unslop")) < p ? pass("unslop was loaded before the PR was opened") : fail("no unslop load before the PR was opened");
     },
@@ -407,7 +426,7 @@ export const RULES = [
     description: "CI is checked after the PR is opened and after the last push",
     quote: "After opening a PR → the **loop-on-ci** skill",
     check(t) {
-      const created = at(t, (e) => e.kind === "pr-create");
+      const created = at(t, isPrOpened);
       if (created === Infinity) return na("no PR was opened");
       const bound = Math.max(created, t.events.findLastIndex((e) => e.kind === "push"));
       const last = t.events.findLastIndex(isChecks);

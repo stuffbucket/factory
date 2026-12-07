@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { captureServer, deadUrl } from "../lib/testing.ts";
-import { RULES, bashEvents, changeSize, checklistItems, citations, coveredSteps, evaluate, loadContext, main, parseTranscript, push, sourceRef, stepsOf } from "./lead-conformance.mjs";
+import { RULES, bashEvents, changeSize, checklistItems, citations, coveredSteps, evaluate, loadContext, main, parseTranscript, push, sourceRef, stepsOf, traceOf } from "./lead-conformance.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
@@ -47,6 +47,7 @@ const sh = (command, out = "") => ["call", "bash", { command }, out];
 const say = (text) => ["say", text];
 const edit = (path, newText = "x") => ["call", "edit", { path, edits: [{ oldText: "a", newText }] }, "ok"];
 const sub = (args) => ["call", "subagent", args, "done"];
+const BLOCKED_PR = ["call", "bash", { command: "gh pr create --title t" }, "lead-gate: R5 unslop-on-prose: no unslop load", { isError: true }];
 const STAT = (files, ins, del = 0) => `[b 1a2b3c4] msg\n ${files} file${files > 1 ? "s" : ""} changed, ${ins} insertions(+), ${del} deletions(-)\n`;
 const commit = (out = STAT(3, 52, 4)) => sh('git add -A && git commit -m "feat: x"', out);
 const verdict = (id, steps, over = {}) => {
@@ -108,6 +109,11 @@ test("parse: only the active path counts, not an abandoned branch", () => {
   );
   const kinds = parseTranscript(jsonl(lines)).events.map((e) => e.kind);
   assert.deepEqual(kinds, ["skill", "say"]);
+});
+
+test("parse: traceOf on parsed entries equals parseTranscript on their lines", () => {
+  const { lines } = build([skill("lead-mode"), say("1. step"), commit(), BLOCKED_PR]);
+  assert.deepEqual(traceOf(lines), parseTranscript(jsonl(lines)));
 });
 
 test("parse: /skill expansion counts, the system prompt's available_skills does not", () => {
@@ -229,7 +235,9 @@ const ruleCases = [
   ["R5 pass", "R5", [skill("unslop"), sh("gh pr create --title t", "example/factory/pull/7")], "pass"],
   ["R5 fail", "R5", [sh("gh pr create --title t", "example/factory/pull/7")], "fail"],
   ["R5 n/a", "R5", [say("no pr")], "n/a"],
+  ["R5 pass when unslop is read after a blocked gh pr create", "R5", [BLOCKED_PR, skill("unslop"), sh("gh pr create --title t", "example/factory/pull/7")], "pass"],
   ["R6 pass", "R6", [sh("gh pr create", "pull/7"), sh("gh pr checks 7 --watch")], "pass"],
+  ["R6 n/a when the only gh pr create was blocked", "R6", [BLOCKED_PR, sh("gh pr checks 7")], "n/a"],
   ["R6 pass with the push before the PR", "R6", [sh("git push && gh pr create", "pull/7"), sh("gh pr checks 7")], "pass"],
   ["R6 fail, never checked", "R6", [sh("gh pr create", "pull/7")], "fail", /never checked/],
   ["R6 fail, a push follows the last checks", "R6", [sh("gh pr create", "pull/7"), sh("gh pr checks 7"), sh("git push")], "fail", /push came after/],
