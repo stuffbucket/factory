@@ -1,0 +1,24 @@
+{
+  "name": "@stuffbucket/factory",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A software factory built on stock pi: extensions, skills, and agents only. No pi source changes.",
+  "license": "MIT",
+  "type": "module",
+  "keywords": ["pi-package"],
+  "engines": { "node": ">=22.19.0" },
+  "scripts": {
+    "check": "tsc --noEmit -p tsconfig.json && npm test",
+    "test": "node --test --test-reporter=spec 'extensions/**/*.test.ts' 'scripts/**/*.test.mjs'"
+  },
+  "pi": {
+    "extensions": ["./extensions/*/index.ts"],
+    "skills": ["./skills"],
+    "prompts": ["./prompts"]
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@types/node": "22.20.7",
+    "typescript": "5.9.3"
+  }
+}
