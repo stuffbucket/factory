@@ -16,6 +16,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SKILL_FILE = "skills/lead-mode/SKILL.md";
 export const R2_MIN_OVERLAP = 0.5;
 export const STEM = 5;
+export const R8_NEW_STEMS = 6;
+export const R8_NEW_STEMS_WITH_TOKEN = 2;
 export const NONTRIVIAL_LINES = 20;
 export const CROSS_LINES = 50;
 
@@ -34,7 +36,7 @@ export const CROSS_LINES = 50;
  * @typedef {{ sessionId: string, cwd?: string, factoryId?: string, run?: string, endedAt: string, events: Event[] }} Trace
  * @typedef {{ result: "pass" | "fail" | "n/a", reason: string }} Verdict
  * @typedef {{ id: string, name: string, description: string, quote: string, check: (t: Trace, c: Ctx) => Verdict }} Rule
- * @typedef {{ root: string, skillLines: string[], principles: { name: string, slug: string }[], agents: Set<string>, prBody?: string, prBodyGap?: string }} Ctx
+ * @typedef {{ root: string, skillLines: string[], principles: { name: string, slug: string, line: string }[], agents: Set<string>, prBody?: string, prBodyGap?: string, prSize?: { files: number, lines: number } }} Ctx
  */
 
 // ---- parse boundary: the only code that sees raw JSON ----
@@ -212,7 +214,7 @@ export function loadContext(root = ROOT) {
   for (const line of start < 0 ? [] : skillLines.slice(start + 1)) {
     if (line.startsWith("## ")) break;
     const m = /^- \*\*(.+?)\*\* \(\*\*(.+?)\*\*\)/.exec(line);
-    if (m) principles.push({ name: m[1], slug: m[2] });
+    if (m) principles.push({ name: m[1], slug: m[2], line });
   }
   if (!principles.length) throw new Error(`no principles found under "## Principles" in ${SKILL_FILE}`);
   const agents = readdirSync(join(root, "agents"))
@@ -227,9 +229,9 @@ export function sourceRef(rule, ctx) {
   return i < 0 ? `${SKILL_FILE} (quote not found)` : `${SKILL_FILE}:${i + 1}`;
 }
 
-function ghPrBody(n, cwd) {
-  const args = ["pr", "view", String(n), "--json", "body", "-q", ".body"];
-  return execFileSync("gh", args, { encoding: "utf8", timeout: 10_000, cwd: cwd && existsSync(cwd) ? cwd : undefined, stdio: ["ignore", "pipe", "ignore"] });
+function ghPr(n, cwd) {
+  const args = ["pr", "view", String(n), "--json", "body,additions,deletions,changedFiles"];
+  return JSON.parse(execFileSync("gh", args, { encoding: "utf8", timeout: 10_000, cwd: cwd && existsSync(cwd) ? cwd : undefined, stdio: ["ignore", "pipe", "ignore"] }));
 }
 
 // ---- rules: one table of small pure checks ----
@@ -302,20 +304,25 @@ export function changeSize(t) {
   };
 }
 
-const DECISION = /\b(?:chose|picked|kept|dropped|removed|split|inlined|reused|replaced|switched|added|skipped|instead of|rather than|because|used|moved|delegated|deleted|rejected|so that)\b/i;
 const CONCRETE = /`[^`]+`|\b[\w.-]+\/[\w.-]+|\b\w+\.(?:ts|tsx|js|mjs|cjs|md|json|jsonl|sh|ya?ml|py|rs|go)\b|\d/;
 
 /**
- * Principles the body names, each marked tied when the block that names it (a line plus its indented continuation,
- * e.g. one list item) has a sentence with both a decision verb and a concrete token.
+ * Principles the body names, each marked tied when a block that names it (a line plus its indented continuation,
+ * e.g. one list item) adds R8_NEW_STEMS stems, or R8_NEW_STEMS_WITH_TOKEN and a concrete token, beyond the
+ * principle's own line in SKILL.md and every principle's name and slug.
  */
 export function citations(body, principles) {
   const blocks = body.replace(/\*\*|__/g, "").split(/\n(?![ \t]{2,}\S)/).filter((b) => b.trim());
-  const decides = (block) => block.split(/\n+|(?<=[.!?])\s+/).some((s) => DECISION.test(s) && CONCRETE.test(s));
+  const names = principles.flatMap((p) => stems(`${p.name} ${p.slug}`));
   return principles.flatMap((p) => {
     const aliases = [p.name, p.slug, p.slug.replace(/^principle-/, "")].map(norm);
     const hits = blocks.filter((b) => aliases.some((a) => norm(b).includes(a)));
-    return hits.length ? [{ name: p.name, tied: hits.some(decides) }] : [];
+    const known = new Set([...names, ...stems(p.line)]);
+    const tied = (block) => {
+      const n = stems(block).filter((w) => !known.has(w)).length;
+      return n >= R8_NEW_STEMS || (n >= R8_NEW_STEMS_WITH_TOKEN && CONCRETE.test(block));
+    };
+    return hits.length ? [{ name: p.name, tied: hits.some(tied) }] : [];
   });
 }
 
@@ -357,13 +364,13 @@ export const RULES = [
     name: "how-architect",
     description: "nontrivial changes load how and, across a function boundary, architect before shipping",
     quote: "Code crossing a function boundary → the **architect** skill",
-    check(t) {
-      const size = changeSize(t);
+    check(t, ctx) {
+      const size = ctx.prSize ?? changeSize(t);
       if (!size) return na("the lead committed and edited nothing");
-      const unknown = size === "unknown";
-      const label = unknown ? "size unknown" : `${size.files} files, ${size.lines} lines`;
-      if (!unknown && size.lines < NONTRIVIAL_LINES && size.files < 2) return na(`${label} is below the nontrivial threshold`);
-      const crosses = unknown || size.lines >= CROSS_LINES || size.files >= 2;
+      if (size === "unknown") return na("size unknown: the commits printed no stat line and no PR size was available");
+      const label = `${size.files} files, ${size.lines} lines`;
+      if (size.lines < NONTRIVIAL_LINES && size.files < 2) return na(`${label} is below the nontrivial threshold`);
+      const crosses = size.lines >= CROSS_LINES || size.files >= 2;
       const ship = at(t, isShip);
       const missing = [];
       if (!(at(t, loaded("how")) < ship)) missing.push("how");
@@ -494,7 +501,7 @@ export async function push(report, env = process.env, post = postQuietly) {
   return { metrics: m, logs: l };
 }
 
-/** Returns the exit code. deps = { env, fetchBody(n, cwd), post, out, err } for tests. */
+/** Returns the exit code. deps = { env, fetchPr(n, cwd), post, out, err } for tests. */
 export async function main(argv, deps = {}) {
   const env = deps.env ?? process.env;
   const out = deps.out ?? ((s) => process.stdout.write(s));
@@ -510,7 +517,10 @@ export async function main(argv, deps = {}) {
     const pr = values.pr ? Number(values.pr) : creates.findLast((e) => e.pr)?.pr;
     if (pr) {
       try {
-        ctx.prBody = await (deps.fetchBody ?? ghPrBody)(pr, trace.cwd);
+        const { body, additions, deletions, changedFiles } = await (deps.fetchPr ?? ghPr)(pr, trace.cwd);
+        if (typeof body === "string") ctx.prBody = body;
+        const isCount = (x) => Number.isInteger(x) && x >= 0;
+        if ([additions, deletions, changedFiles].every(isCount)) ctx.prSize = { files: changedFiles, lines: additions + deletions };
       } catch {
         ctx.prBody = undefined;
       }

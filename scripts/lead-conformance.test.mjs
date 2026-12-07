@@ -412,7 +412,7 @@ const BODY = "Laziness Protocol. Dropped the wrapper in `lease.ts` because it ha
 
 test("main grades the conforming fixture: all eight pass", async () => {
   const calls = [];
-  const { code, report } = await run([fixture("conforming")], { fetchBody: (n, cwd) => (calls.push([n, cwd]), BODY) });
+  const { code, report } = await run([fixture("conforming")], { fetchPr: (n, cwd) => (calls.push([n, cwd]), { body: BODY }) });
   assert.equal(code, 0);
   assert.deepEqual(calls, [[4207, "/work/factory"]]);
   assert.deepEqual(report.summary, { pass: 8, fail: 0, "n/a": 0 });
@@ -422,8 +422,13 @@ test("main grades the conforming fixture: all eight pass", async () => {
   assert.equal(report.pushed, undefined);
 });
 
+test("main grades R3 on the PR's size", async () => {
+  const { report } = await run([fixture("conforming")], { fetchPr: () => ({ body: BODY, additions: 263, deletions: 5, changedFiles: 7 }) });
+  assert.match(report.results.find((r) => r.id === "R3").reason, /7 files, 268 lines/);
+});
+
 test("main grades the violating fixture: exit 0 with the expected failures", async () => {
-  const { code, report } = await run([fixture("violating")], { fetchBody: () => BODY });
+  const { code, report } = await run([fixture("violating")], { fetchPr: () => ({ body: BODY }) });
   assert.equal(code, 0);
   const failed = report.results.filter((r) => r.result === "fail");
   assert.deepEqual(failed.map((r) => r.id), ["R1", "R4", "R5", "R6", "R7"]);
@@ -434,7 +439,7 @@ test("main grades the violating fixture: exit 0 with the expected failures", asy
 test("main falls back to the inline PR body when the fetch fails, and --pr wins", async () => {
   const seen = [];
   const { report } = await run(["--pr", "9", fixture("conforming")], {
-    fetchBody: (n) => {
+    fetchPr: (n) => {
       seen.push(n);
       throw new Error("gh missing");
     },
@@ -448,7 +453,7 @@ test("main reports R8 n/a when a PR's body can not be had", async () => {
   const dir = mkdtempSync(join(tmpdir(), "lc-"));
   const bare = jsonl(build([skill("lead-mode"), sh("gh pr create --title t", "example/factory/pull/3")], { name: null }).lines);
   writeFileSync(join(dir, "a.jsonl"), bare);
-  const r = await run([dir], { fetchBody: () => { throw new Error("x"); } });
+  const r = await run([dir], { fetchPr: () => { throw new Error("x"); } });
   assert.match(r.report.results.find((x) => x.id === "R8").reason, /PR #3 could not be fetched/);
 });
 
@@ -466,7 +471,7 @@ test("main --push reports what was delivered", async () => {
   const srv = await captureServer();
   try {
     const env = { FACTORY_VM_URL: srv.url, FACTORY_VLOGS_URL: srv.url };
-    const { code, report } = await run(["--push", fixture("conforming")], { env, fetchBody: () => BODY });
+    const { code, report } = await run(["--push", fixture("conforming")], { env, fetchPr: () => ({ body: BODY }) });
     assert.equal(code, 0);
     assert.deepEqual(report.pushed, { metrics: true, logs: true });
     assert.equal(srv.requests.length, 2);
