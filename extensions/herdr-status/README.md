@@ -19,4 +19,4 @@ and the same state words pi's own reporter uses:
 No-op unless `HC_TERMINAL_ID` is set (pi runs inside an hc terminal) and stdout is a TTY (a nested,
 piped pi is not the program hc watches). `PI_PROGRAM_STATUS=0` turns it off, as it does pi's own reporter.
 
-Test: `npm test` (fake pi + fake hc parser); `scripts/check-hc-compat.sh` round-trips it through a real hc.
+Test: `pnpm test` (fake pi + fake hc parser); `scripts/check-hc-compat.sh` round-trips it through a real hc.

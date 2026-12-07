@@ -17,5 +17,5 @@ Registers the Maximal model gateway as pi provider **`maximal`**.
 
 Ported from pstack's `localhost-4141` extension and Tau's `gateway-models.ts`.
 
-Test: `npm test` (uses a local fake `/v1/models` server; the live-gateway case skips when
+Test: `pnpm test` (uses a local fake `/v1/models` server; the live-gateway case skips when
 the gateway is unreachable).

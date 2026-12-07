@@ -14,7 +14,8 @@ A software factory built on **stock pi** (`@earendil-works/pi-coding-agent`). pi
 ## Run it
 
 ```sh
-npm install
+mise trust && mise install   # node + pnpm, pinned in mise.toml
+pnpm install
 bin/factory doctor                      # node, pi, gateway + models, VictoriaLogs/Metrics, hc
 bin/factory                             # interactive pi with the factory package, in any repo
 bin/factory --no-session -p "..."       # headless; all args pass through to pi
@@ -26,7 +27,7 @@ so it never writes `.pi/` into the repo you run it in. On each start it ensures 
 `agent/agents` links to this repo's `agents/`, where the vendored subagent extension looks for
 user-scope agents. Models are named `maximal/<gateway model id>`.
 
-Working on this repo with plain `npx pi`: `.pi/settings.json` loads this package from `..` once the
+Working on this repo with plain `pnpm exec pi`: `.pi/settings.json` loads this package from `..` once the
 project is trusted (`/trust`, or `-a` for one run).
 
 See `AGENTS.md` for how work is done here.

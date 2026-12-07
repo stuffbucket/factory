@@ -1,0 +1,13 @@
+# Factory toolchain. mise pins every tool; pnpm manages JS dependencies.
+# Run `mise trust && mise install`, then `pnpm install`.
+[tools]
+node = "24.23.0"
+pnpm = "12.25.1"
+# Telemetry stack (ops/victoria). The machine's docker has no compose plugin.
+docker-compose = "5.8.1"
+
+[settings]
+lockfile = true
+
+[env]
+_.path = ["{{config_root}}/node_modules/.bin"]

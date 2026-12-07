@@ -29,7 +29,7 @@ const packageName = (dir) => {
 export function findPi() {
 	let dir = dirname(fileURLToPath(import.meta.resolve(PI_PACKAGE)));
 	while (packageName(dir) !== PI_PACKAGE) {
-		if (dirname(dir) === dir) throw new Error(`cannot locate ${PI_PACKAGE}; run npm install in ${ROOT}`);
+		if (dirname(dir) === dir) throw new Error(`cannot locate ${PI_PACKAGE}; run pnpm install in ${ROOT}`);
 		dir = dirname(dir);
 	}
 	const pkg = readJson(join(dir, "package.json"));
