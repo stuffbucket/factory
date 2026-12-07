@@ -131,14 +131,18 @@ export class LeaseStore {
 
   private git(args: string[], input?: string, env?: Record<string, string>): Promise<Run> {
     return new Promise((resolve, reject) => {
-      const c = spawn("git", args, { cwd: this.cwd, env: { ...process.env, ...env } });
+      const stdio: ["pipe" | "ignore", "pipe", "pipe"] = [input === undefined ? "ignore" : "pipe", "pipe", "pipe"];
+      const c = spawn("git", args, { cwd: this.cwd, env: { ...process.env, ...env }, stdio });
       let stdout = "";
       let stderr = "";
-      c.stdout.on("data", (d) => (stdout += d));
-      c.stderr.on("data", (d) => (stderr += d));
+      c.stdout!.on("data", (d) => (stdout += d));
+      c.stderr!.on("data", (d) => (stderr += d));
       c.on("error", reject);
       c.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
-      c.stdin.end(input ?? "");
+      if (c.stdin) {
+        c.stdin.on("error", () => {}); // git may exit before reading; its exit code is the result
+        c.stdin.end(input);
+      }
     });
   }
 }
