@@ -35,19 +35,18 @@ export function swarmFence(pi: ExtensionAPI, opts: SwarmFenceOptions = {}): void
   const lost = new Map<number, LeaseEvent>();
   const held = new Set<number>();
 
-  // hc is optional (docs/swarm.md); without it there is nothing to kill.
-  const killTerminals = async (n: number): Promise<string[]> => {
-    if (!owner) return [];
-    const ls = await pi.exec(hc, ["ls", "--json", "--label", `issue=${n}`, "--label", `factory_id=${owner}`], { timeout: 10_000 })
-      .catch(() => undefined);
-    if (!ls || ls.code !== 0) return [];
+  // hc is optional (docs/swarm.md): without it there is nothing to kill, and the log says why.
+  const killTerminals = async (n: number): Promise<{ killed: string[]; hc_error?: string }> => {
+    if (!owner) return { killed: [], hc_error: "FACTORY_ID unset" };
+    const ls = await pi.exec(hc, ["ls", "--json", "--label", `issue=${n}`, "--label", `factory_id=${owner}`], { timeout: 10_000 });
+    if (ls.code !== 0) return { killed: [], hc_error: `hc ls exited ${ls.code}: ${ls.stderr.trim().slice(0, 200)}` };
     const { terminals = [] } = JSON.parse(ls.stdout) as { terminals?: { address: string }[] };
     const killed: string[] = [];
     for (const { address } of terminals) {
-      const r = await pi.exec(hc, ["kill", "--json", address], { timeout: 10_000 }).catch(() => undefined);
-      if (r?.code === 0) killed.push(address);
+      const r = await pi.exec(hc, ["kill", "--json", address], { timeout: 10_000 });
+      if (r.code === 0) killed.push(address);
     }
-    return killed;
+    return { killed };
   };
 
   // swarm-claim emits these for this factory's own leases (same process, same FACTORY_ID).
@@ -61,8 +60,9 @@ export function swarmFence(pi: ExtensionAPI, opts: SwarmFenceOptions = {}): void
   on("lost", (e) => {
     held.delete(e.issue);
     lost.set(e.issue, e);
-    void killTerminals(e.issue).catch(() => []).then((killed) =>
-      log({ _msg: "swarm.lease.lost", _time: new Date().toISOString(), ...e, killed }));
+    void killTerminals(e.issue)
+      .catch((err: Error) => ({ killed: [], hc_error: err.message }))
+      .then((r) => log({ _msg: "swarm.lease.lost", _time: new Date().toISOString(), ...e, ...r }));
   });
 
   pi.on("tool_call", (event) => {

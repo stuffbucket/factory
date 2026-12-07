@@ -15,7 +15,7 @@ function setup(terminals: string[] = ["t4", "box/t9"], hcCode = 0) {
   pi.api.exec = async (cmd: string, args: string[]) => {
     execs.push({ cmd, args });
     const stdout = args[0] === "ls" ? JSON.stringify({ terminals: terminals.map((address) => ({ address })) }) : "{}";
-    return { code: hcCode, stdout, stderr: "", killed: false };
+    return { code: hcCode, stdout, stderr: hcCode ? "hc: command not found" : "", killed: false };
   };
   swarmFence(pi.api, { env: { FACTORY_ID: "a" }, hc: "hc", log: (r) => logs.push(r) });
   const lease = (issue: number, epoch = 1) => ({ factory_id: "a", agent_id: "a-lead", issue, lease_sha: `sha${issue}e${epoch}`, epoch });
@@ -60,6 +60,7 @@ test("without hc the loss is still logged and fenced", async () => {
   f.fire("lost", 16);
   await f.settle();
   assert.deepEqual(f.logs[0]?.killed, []);
+  assert.equal(f.logs[0]?.hc_error, "hc ls exited 127: hc: command not found");
   assert.match((await f.call("edit", { path: "README.md" }))?.reason ?? "", /lost the lease on issue #16/);
 });
 

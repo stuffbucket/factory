@@ -7,14 +7,15 @@
 // Usage: node scripts/swarm-fence-smoke.mjs [--model maximal/<id>]
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { findPi } from "./launcher.mjs";
+import { factoryHome, findPi } from "./launcher.mjs";
 
 const { values } = parseArgs({ options: { model: { type: "string", default: "maximal/claude-sonnet-5-5-20260301" } } });
 const ROOT = resolve(import.meta.dirname, "..");
 const HC = join(ROOT, "scripts", "hc");
+const home = factoryHome();
 const run = randomBytes(3).toString("hex");
 const dir = join(ROOT, ".swarm-tmp", `fence-${run}`);
 const TTL_PLUS_GRACE_MS = 10 * 60_000 + 30_000;
@@ -35,7 +36,7 @@ function factory(name) {
   const ext = ["swarm-claim", "swarm-fence", "gateway-maximal"].flatMap((e) => ["-e", join(ROOT, "extensions", e, "index.ts")]);
   const proc = spawn(process.execPath, [findPi().cli, "--mode", "rpc", "--no-session", "--no-extensions", ...ext, "--model", values.model], {
     cwd,
-    env: { ...process.env, FACTORY_ID: id, FACTORY_AGENT_ID: `${id}-lead`, FACTORY_HOME: join(dir, "home"),
+    env: { ...process.env, FACTORY_ID: id, FACTORY_AGENT_ID: `${id}-lead`,
       PI_CODING_AGENT_DIR: join(dir, "agent"), FACTORY_TELEMETRY: "0", GIT_TERMINAL_PROMPT: "0" },
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -104,6 +105,7 @@ try {
 } finally {
   for (const f of [a, b]) { f.proc.kill("SIGCONT"); f.proc.kill("SIGTERM"); }
   for (const t of hcLs(a.id)) sh(HC, ["kill", t]);
+  for (const f of [a, b]) rmSync(join(home, "swarm", f.id), { recursive: true, force: true });
 }
 say(ok ? "swarm-fence smoke: OK" : "swarm-fence smoke: FAILED");
 process.exit(ok ? 0 : 1);
