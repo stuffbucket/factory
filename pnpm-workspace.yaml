@@ -1,0 +1,6 @@
+# Single-package workspace; this file only carries pnpm settings.
+pnpmfile: .pnpmfile.cjs
+
+# Dependency install scripts. None are needed at runtime.
+allowBuilds:
+  protobufjs: false

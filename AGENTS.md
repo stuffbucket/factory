@@ -2,7 +2,7 @@
 
 ## Hard rules
 
-1. **No pi source changes.** pi comes from npm, pinned. Customize only with extensions, skills, prompts, agents, settings. If something seems impossible without patching pi, stop and write it up in `docs/pi-gaps.md`.
+1. **No pi source changes.** pi comes from the npm registry, pinned, installed with pnpm. Customize only with extensions, skills, prompts, agents, settings. If something seems impossible without patching pi, stop and write it up in `docs/pi-gaps.md`.
 2. **One job per extension.** An extension directory registers handlers for one purpose. If its README needs "and", split it.
 3. **Vendor without editing.** `vendor/<name>/` is an unmodified copy plus `UPSTREAM.md` (repo, commit, license). Changes go in overlays outside `vendor/`.
 4. **No "poteto" in shipped names.** The role is called **lead** (`lead-mode`, `lead-agent`).
@@ -19,11 +19,17 @@
 ## Commands
 
 ```sh
-npm install
-npm run check         # typecheck + tests
-npm run build:skills  # regenerate skills/ and generated agents/ from vendor/ + skill-overlays/
+mise trust && mise install   # node + pnpm, pinned in mise.toml
+pnpm install
+pnpm check         # typecheck + tests
+pnpm build:skills  # regenerate skills/ and generated agents/ from vendor/ + skill-overlays/
 ```
 
 ## Model gateway
 
 Maximal at `http://localhost:4141` (override with `FACTORY_GATEWAY_URL`).
+
+## Environment
+
+mise and pnpm are the primary environment tools. mise pins node and pnpm (`mise.toml`, `mise.lock`); pnpm installs and runs everything. Don't use npm or npx in scripts, docs, or briefs.
+All installs go through the package feed proxy in `.npmrc`. pip and uv use the matching proxy from the user's config. `.pnpmfile.cjs` keeps the proxy's tarball URLs out of `pnpm-lock.yaml`, and `pnpm check` fails if any get in.

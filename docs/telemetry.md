@@ -7,7 +7,7 @@ Two extensions report the harness's own performance in real time:
 | `extensions/telemetry-logs` | one JSON record per lifecycle event | VictoriaLogs `/insert/jsonline` |
 | `extensions/telemetry-metrics` | counters, histograms, heartbeat | VictoriaMetrics `/api/v1/import/prometheus` |
 
-Start the backends with `docker compose -f ops/victoria/docker-compose.yml up -d` (see `ops/victoria/README.md`).
+Start the backends with `docker-compose -f ops/victoria/docker-compose.yml up -d` (see `ops/victoria/README.md`).
 Both extensions are fire-and-forget: they never throw into pi, never block a turn on the network, and do nothing useful (but no harm) when the backends are down. Dropped records are counted in `factory_telemetry_dropped_total{signal}`.
 
 ## Configuration

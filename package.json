@@ -5,24 +5,49 @@
   "description": "A software factory built on stock pi: extensions, skills, and agents only. No pi source changes.",
   "license": "MIT",
   "type": "module",
-  "keywords": ["pi-package"],
-  "engines": { "node": ">=22.19.0" },
-  "bin": { "factory": "bin/factory" },
+  "keywords": [
+    "pi-package"
+  ],
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "bin": {
+    "factory": "bin/factory"
+  },
   "scripts": {
     "prepare": "git config core.hooksPath .githooks || true",
-    "check": "tsc --noEmit -p tsconfig.json && npm test",
+    "check": "tsc --noEmit -p tsconfig.json && node scripts/apply-pnpm-tarball-policy.mjs --check && pnpm test",
     "test": "node --test --test-reporter=spec 'extensions/**/*.test.ts' 'lib/**/*.test.ts' 'scripts/**/*.test.mjs'",
     "build:skills": "node scripts/build-skills.mjs",
     "check:skills": "node scripts/build-skills.mjs --check"
   },
   "pi": {
-    "extensions": ["./extensions/*/index.ts", "./vendor/pi-subagent/index.ts"],
-    "skills": ["./skills"],
-    "prompts": ["./prompts"]
+    "extensions": [
+      "./extensions/*/index.ts",
+      "./vendor/pi-subagent/index.ts"
+    ],
+    "skills": [
+      "./skills"
+    ],
+    "prompts": [
+      "./prompts"
+    ]
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.7.0",
     "@types/node": "22.20.7",
     "typescript": "5.9.3"
+  },
+  "packageManager": "pnpm@12.25.1",
+  "pnpmTarballUrlPolicy": {
+    "rules": [
+      {
+        "registry": "https://packagefeedproxy.microsoft.io/npm/",
+        "includeTarballHostSuffixes": [
+          "pkgs.visualstudio.com"
+        ],
+        "action": "omit"
+      }
+    ]
   }
 }
