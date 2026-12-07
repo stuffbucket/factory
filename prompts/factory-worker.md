@@ -4,8 +4,8 @@ description: Autonomous factory worker loop (used by scripts/factory-worker.sh)
 You are factory worker `{{FACTORY_ID}}`. Work at most {{MAX}} issue(s), then stop.
 
 How you work. These rules are graded from your transcript after every run:
-- Read `skills/lead-mode/SKILL.md`, then its Principles section, before anything else. Read the leaf `skills/principle-*/SKILL.md` for each principle you apply.
-- Match a playbook in `skills/lead-mode/playbooks/` (feature, bug-fix, refactoring, …), read its file, and copy its steps verbatim into your todo checklist. A step you skip stays in the list as `skip: <reason>`.
+- The lead-mode skill is already loaded above. Read its Principles section before anything else, then the leaf `../principle-<name>/SKILL.md` for each principle you apply. These paths, and the playbook paths below, are relative to the lead-mode skill's directory, which the skill block names.
+- Match a playbook in `playbooks/` (feature, bug-fix, refactoring, …), read its file, and copy its steps verbatim into your todo checklist. A step you skip stays in the list as `skip: <reason>`.
 - Use `architect` for code that crosses a function boundary (or write `architect skipped: <reason>`), and `how` for nontrivial changes.
 - Run `deslop` before every commit, `unslop` on the PR description and commit bodies, and `loop-on-ci` after opening the PR.
 - Spawn subagents with the `subagent` tool as each step says: `lead-agent` for playbook helpers, `fast` for code-writing, `opus` for judgment and prose.

@@ -15,7 +15,9 @@ if [ -z "${GH_TOKEN:-}" ] && [ -n "${FACTORY_GH_USER:-}" ]; then
 fi
 [ -n "${GH_TOKEN:-}" ] || { echo "error: set GH_TOKEN or FACTORY_GH_USER" >&2; exit 2; }
 export GIT_TERMINAL_PROMPT=0
-prompt="$(sed -e "s/{{FACTORY_ID}}/$id/g" -e "s/{{MAX}}/$max/g" "$ROOT/prompts/factory-worker.md")"
+# A leading /skill:lead-mode makes pi inline the skill and its directory; the frontmatter is dropped.
+prompt="/skill:lead-mode $(awk 'NR == 1 && /^---$/ { fm = 1; next } fm && /^---$/ { fm = 0; next } !fm' "$ROOT/prompts/factory-worker.md" \
+  | sed -e "s/{{FACTORY_ID}}/$id/g" -e "s/{{MAX}}/$max/g")"
 # Keep the transcript: pstack's reflect / continual-learning / workflow-from-chats skills and the
 # lead-mode conformance check read it. One directory per run, so a run's transcript is easy to find.
 run="$(date -u +%Y%m%dT%H%M%SZ)-$$"
