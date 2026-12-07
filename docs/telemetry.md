@@ -273,7 +273,7 @@ The grader reads the active path of the transcript (the parent chain from the la
 |---|---|---|---|---|
 | R1 | `lead-first` | lead-mode is loaded before the first mutating step | nothing mutated | 12 |
 | R2 | `playbook-copied` | every numbered step of the matched playbook is in the checklist | no playbook was read | 106 |
-| R3 | `how-architect` | `how` is loaded before shipping, and `architect` too when the change crosses a function boundary | the lead committed and edited nothing, or the change is below the nontrivial threshold | 19 |
+| R3 | `how-architect` | `how` is loaded before shipping, and `architect` too when the change crosses a function boundary | the lead committed and edited nothing, the change is below the nontrivial threshold, or the size is unknown | 19 |
 | R4 | `deslop-before-commit` | `deslop` is loaded before the first commit | the lead made no commit | 23 |
 | R5 | `unslop-on-prose` | `unslop` is loaded before `gh pr create` | no PR was opened | 22 |
 | R6 | `loop-on-ci` | `gh pr checks` (or a `ci-watcher` subagent) runs after the PR is opened and after the last push | no PR was opened | 25 |
@@ -288,11 +288,11 @@ These are heuristics. They are cheap, deterministic and explainable, and they wi
 
 - **Mutating step.** A `write` or `edit`, a commit, a push, a PR create, or a bash segment such as `rm`, `mv`, `git add`, `git worktree`, `pnpm install` or a redirect to a file. `swarm_claim` and `swarm_release` are not mutations. A failed call still counts. Only a skill or playbook read has to succeed to count as a load.
 - **Bash segments.** Heredoc bodies are dropped and quoted text is blanked before the command is split on `&&`, `||`, `;`, `|` and newlines. `git commit -m "then gh pr create"` is one commit. `2>&1`, `&>` and redirects to `/dev/null` are not mutations.
-- **Nontrivial.** 20 or more changed lines, or 2 or more files. Files are the larger of the biggest `N files changed` in any commit output and the distinct paths the lead wrote or edited. Lines are the larger of the summed commit insertions and deletions and the lines the lead wrote or edited. A commit with no stat line is size unknown and is graded as nontrivial and crossing.
+- **Nontrivial.** 20 or more changed lines, or 2 or more files. When the PR is known, files are its `changedFiles` and lines are its `additions + deletions` from GitHub. That is the shipped diff, tests included. Otherwise files are the larger of the biggest `N files changed` in any commit output and the distinct paths the lead wrote or edited, and lines are the larger of the summed commit insertions and deletions and the lines the lead wrote or edited. `git diff --stat` and `--shortstat` outputs in the transcript are not used. They are partial views. In the run that opened #39, factory-c printed `git diff --shortstat origin/main -- . ':!*.test.*'` as 6 files and 169 lines, while the PR was 7 files and 268 lines. A commit with no stat line and no PR is size unknown and grades n/a.
 - **Crosses a function boundary.** 50 or more changed lines, or 2 or more files. It needs `architect` loaded, or `architect skipped: <reason>` in the lead's text.
 - **R2 matching.** The graded playbook is the first one read that is not `opening-a-pr.md`. Its steps come from the text the agent saw. For each step the anchors are the code and bold spans in the first sentence, minus spans in parentheses. A checklist item covers the step when it contains every anchor and at least half of the first sentence's words (4 or more characters, cut to 5 as a crude stem). An item numbered like the step with `skip: <reason>`, `skipped: <reason>` or `n/a: <reason>` also covers it. Checklist items are numbered or `[ ]` lines in the lead's text after the playbook read, with their indented lines, plus the arguments of any todo tool.
-- **R8 tie.** A block (one line plus its indented continuation, such as one list item) cites a principle when it contains the principle's name or slug, with or without `principle-`. The principle is tied when one sentence in that block has both a decision verb (`chose`, `kept`, `dropped`, `switched`, `instead of`, `because` and similar) and a concrete token (a code span, a path, a file extension or a digit). Every cited principle must be tied.
-- **PR body.** `gh pr view <n> --json body` with a 10 second timeout. When that fails, the inline `--body` of the `gh pr create` command.
+- **R8 tie.** A block (one line plus its indented continuation, such as one list item) cites a principle when it contains the principle's name or slug, with or without `principle-`. New stems are the block's stems that are not in the principle's own line in `SKILL.md` and not in any principle's name or slug. The principle is tied when a block that cites it has 6 or more new stems, or 2 or more and a concrete token (a code span, a path, a file extension or a digit). Every cited principle must be tied. This is a lexical heuristic. It catches citations that restate the principle or only list names. Generic filler of six or more new words still passes.
+- **PR body.** `gh pr view <n> --json body,additions,deletions,changedFiles` with a 10 second timeout. When that fails, the inline `--body` of the `gh pr create` command.
 
 ### Schema
 
@@ -312,14 +312,21 @@ Log event, one record per rule, sent to the same `/insert/jsonline` endpoint as 
 
 ### Queries
 
-Conformance rate per rule (MetricsQL):
+The grader pushes the metric once per run, stamped with the transcript's end time. An instant query looks back only 5 minutes, so a bare selector returns nothing a few minutes after the run. Every query below wraps the selector in `last_over_time(...[<range>])`.
+
+One run's results (MetricsQL), selected here by `factory_id`. `{run="<run>"}` works too.
 ```
-sum by (rule) (last_over_time(factory_lead_conformance{result="pass"}[7d])) / sum by (rule) (last_over_time(factory_lead_conformance{result=~"pass|fail"}[7d]))
+last_over_time(factory_lead_conformance{factory_id="factory-c"}[1d])
+```
+
+Conformance rate per rule. The `or ... * 0` term keeps a rule with no passes at 0 instead of dropping it.
+```
+(sum by (rule) (last_over_time(factory_lead_conformance{result="pass"}[7d])) or sum by (rule) (last_over_time(factory_lead_conformance{result="fail"}[7d])) * 0) / sum by (rule) (last_over_time(factory_lead_conformance{result=~"pass|fail"}[7d]))
 ```
 
 Per factory:
 ```
-sum by (factory_id, rule) (last_over_time(factory_lead_conformance{result="pass"}[7d])) / sum by (factory_id, rule) (last_over_time(factory_lead_conformance{result=~"pass|fail"}[7d]))
+(sum by (factory_id, rule) (last_over_time(factory_lead_conformance{result="pass"}[7d])) or sum by (factory_id, rule) (last_over_time(factory_lead_conformance{result="fail"}[7d])) * 0) / sum by (factory_id, rule) (last_over_time(factory_lead_conformance{result=~"pass|fail"}[7d]))
 ```
 
 Results per rule (LogsQL):
