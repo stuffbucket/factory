@@ -300,24 +300,20 @@ export function changeSize(t) {
   };
 }
 
-const DECISION = /\b(?:chose|picked|kept|dropped|removed|split|inlined|reused|replaced|skipped|instead of|rather than|because|used|moved|delegated|deleted|rejected|so that)\b/i;
+const DECISION = /\b(?:chose|picked|kept|dropped|removed|split|inlined|reused|replaced|switched|added|skipped|instead of|rather than|because|used|moved|delegated|deleted|rejected|so that)\b/i;
 const CONCRETE = /`[^`]+`|\b[\w.-]+\/[\w.-]+|\b\w+\.(?:ts|tsx|js|mjs|cjs|md|json|jsonl|sh|ya?ml|py|rs|go)\b|\d/;
 
-/** Principles the body names, each marked tied when its sentence or the next has a decision verb and a concrete token. */
+/**
+ * Principles the body names, each marked tied when the block that names it (a line plus its indented continuation,
+ * e.g. one list item) has a sentence with both a decision verb and a concrete token.
+ */
 export function citations(body, principles) {
-  const sentences = body
-    .replace(/\*\*|__/g, "")
-    .split(/\n+|(?<=[.!?])\s+/)
-    .map((s) => s.replace(/^\s*(?:[-*]|\d+[.)])\s+/, "").trim())
-    .filter(Boolean);
+  const blocks = body.replace(/\*\*|__/g, "").split(/\n(?![ \t]{2,}\S)/).filter((b) => b.trim());
+  const decides = (block) => block.split(/\n+|(?<=[.!?])\s+/).some((s) => DECISION.test(s) && CONCRETE.test(s));
   return principles.flatMap((p) => {
     const aliases = [p.name, p.slug, p.slug.replace(/^principle-/, "")].map(norm);
-    const hits = sentences.flatMap((s, i) => (aliases.some((a) => norm(s).includes(a)) ? [i] : []));
-    const tied = hits.some((i) => {
-      const window = `${sentences[i]} ${sentences[i + 1] ?? ""}`;
-      return DECISION.test(window) && CONCRETE.test(window);
-    });
-    return hits.length ? [{ name: p.name, tied }] : [];
+    const hits = blocks.filter((b) => aliases.some((a) => norm(b).includes(a)));
+    return hits.length ? [{ name: p.name, tied: hits.some(decides) }] : [];
   });
 }
 

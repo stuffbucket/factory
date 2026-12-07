@@ -233,6 +233,8 @@ for (const [name, id, steps, expected, reason] of ruleCases) {
 const prBodyCases = [
   ["tied in the same sentence", "Boundary Discipline: kept the parse in `parseTranscript`.", "pass"],
   ["tied by the next sentence", "**Laziness Protocol.** Dropped the wrapper class in lib/x.ts.", "pass"],
+  ["tied later in the same list item", "- **Boundary Discipline.** The parser owns the JSON. I removed the guard around `push` because it never throws.", "pass"],
+  ["verb and token split across sentences", "- **Boundary Discipline.** I removed a guard. It lived in `push`.", "fail"],
   ["slug alias", "principle-prove-it-works made me run it, because the 3 fixtures disagreed.", "pass"],
   ["cited without a decision", "Laziness Protocol applied throughout.", "fail", /Laziness Protocol/],
   ["decision verb without a concrete token", "Boundary Discipline mattered because it did.", "fail"],
