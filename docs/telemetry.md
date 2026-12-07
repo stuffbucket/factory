@@ -8,6 +8,8 @@ Two extensions report the harness's own performance in real time:
 | `extensions/telemetry-metrics` | counters, histograms, heartbeat | VictoriaMetrics `/api/v1/import/prometheus` |
 
 Start the backends with `docker-compose -f ops/victoria/docker-compose.yml up -d` (see `ops/victoria/README.md`).
+Other extensions report facts through them instead of sending their own HTTP. They publish a `TelemetryFact` (`lib/telemetry.ts`) on the `factory:telemetry` channel of `pi.events`. telemetry-logs ships it as one record with the usual identity fields, and telemetry-metrics adds its optional counter increment. `extensions/telemetry-skills` is the first producer.
+
 Both extensions are fire-and-forget: they never throw into pi, never block a turn on the network, and do nothing useful (but no harm) when the backends are down. Dropped records are counted in `factory_telemetry_dropped_total{signal}`.
 
 ## Configuration
@@ -57,6 +59,8 @@ VictoriaLogs stream = `{factory_id, agent_id}` (one stream per agent process). E
 | `tool_start` | `tool`, `tool_call_id`, `parent_tool_call_id` (`args` with opt-in) |
 | `tool_end` | `tool`, `tool_call_id`, `ok`, `outcome`, `duration_ms`, `executed`, `error` (500 chars) |
 | `compaction` | `reason`, `ok`, `will_retry`, `aborted`, `error` |
+| `skill_loaded` | `skill`, `file` (relative to the skill dir), `via=read\|command`, `tool_call_id` (read) |
+| `subagent_spawned` | `agent` (role), `mode=single\|parallel\|chain`, `ok`, `tool_call_id` |
 
 Every record during a turn carries `turn_index`. `_msg` is a short human summary (`tool_end bash ok 13ms`).
 
@@ -79,6 +83,10 @@ All carry `factory_id`, `agent_id` and, when set, `parent_agent_id`, `herdr_term
 | `factory_agent_run_duration_seconds` | histogram | `outcome` |
 | `factory_errors_total` | counter | `kind=tool\|llm\|provider_http\|compaction` |
 | `factory_telemetry_dropped_total` | counter | `signal=logs\|metrics` |
+| `factory_skill_loads_total` | counter | `skill`, `file`, `via=read\|command` |
+| `factory_subagent_spawns_total` | counter | `agent` |
+
+The skill and subagent events come from `extensions/telemetry-skills`. A skill load is a successful `read` of a file inside a loaded skill's directory, or a `/skill:<name>` command that pi expanded. A subagent spawn is one role in an executed `subagent` call: one for `agent`, one per `tasks[]` or `chain[]` entry. They never carry file contents, prompts, task text, or paths outside a skill directory, and `FACTORY_TELEMETRY_CONTENT` does not change that.
 
 Format: Prometheus text exposition, pushed with explicit timestamps. It keeps Prometheus counter/histogram semantics, so `rate()`, `increase()` and `histogram_quantile()` work unchanged, and label sets map one-to-one (Influx line protocol would turn fields into `measurement_field` names and lose the histogram convention). Counters are cumulative per process; each new series is first pushed with a 0 sample at its creation time so `increase()` counts short-lived agents exactly.
 
@@ -128,6 +136,21 @@ Run time per agent (with its parent):
 _time:24h event:agent_settled | stats by (agent_id, parent_agent_id) count() runs, avg(duration_ms) avg_run_ms
 ```
 
+Skills loaded per run (one session's skills and how often each file was read):
+```
+_time:24h event:skill_loaded | stats by (session_id, skill, via) count() loads, count_uniq(file) files
+```
+
+Playbook files read, most first:
+```
+_time:7d event:skill_loaded file:~"^playbooks/" | stats by (skill, file) count() reads | sort by (reads desc)
+```
+
+Subagent roles requested, by parent agent:
+```
+_time:24h event:subagent_spawned | stats by (agent_id, agent) count() spawns
+```
+
 ### MetricsQL (VictoriaMetrics, `curl 'http://127.0.0.1:8428/api/v1/query' --data-urlencode 'query=...'` or VMUI)
 
 Tool p95 latency:
@@ -169,6 +192,12 @@ Agent run duration p50 and LLM request p95:
 ```
 histogram_quantile(0.5, sum by (le) (increase(factory_agent_run_duration_seconds_bucket[1h])))
 histogram_quantile(0.95, sum by (model, le) (increase(factory_llm_request_duration_seconds_bucket[1h])))
+```
+
+Skill files read per hour, and subagent roles spawned:
+```
+sum by (skill, file) (increase(factory_skill_loads_total[1h]))
+sum by (agent) (increase(factory_subagent_spawns_total[1h]))
 ```
 
 Is telemetry losing data?
