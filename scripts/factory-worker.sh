@@ -16,4 +16,10 @@ fi
 [ -n "${GH_TOKEN:-}" ] || { echo "error: set GH_TOKEN or FACTORY_GH_USER" >&2; exit 2; }
 export GIT_TERMINAL_PROMPT=0
 prompt="$(sed -e "s/{{FACTORY_ID}}/$id/g" -e "s/{{MAX}}/$max/g" "$ROOT/prompts/factory-worker.md")"
-exec "$ROOT/bin/factory" --no-session -p "$prompt"
+# Keep the transcript: pstack's reflect / continual-learning / workflow-from-chats skills and the
+# lead-mode conformance check read it. One directory per run, so a run's transcript is easy to find.
+run="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+export FACTORY_RUN_DIR="${FACTORY_HOME:-$HOME/.local/state/factory}/runs/$id/$run"
+mkdir -p "$FACTORY_RUN_DIR"
+echo "factory-worker: $id run $run, transcript in $FACTORY_RUN_DIR" >&2
+exec "$ROOT/bin/factory" --session-dir "$FACTORY_RUN_DIR" --name "$id/$run" -p "$prompt" </dev/null
