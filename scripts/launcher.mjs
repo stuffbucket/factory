@@ -1,0 +1,101 @@
+/**
+ * `factory` launcher: runs the locally installed stock pi with factory's package loaded, using a
+ * factory-owned agent dir so it works in any repo without writing `.pi/` into it.
+ */
+import { spawn } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+export const DEFAULT_PROVIDER = "maximal";
+export const DEFAULT_MODEL = "claude-opus-5-5-20260301";
+const PI_PACKAGE = "@earendil-works/pi-coding-agent";
+
+export const factoryHome = (env = process.env) => env.FACTORY_HOME || join(homedir(), ".local", "state", "factory");
+export const agentDir = (env = process.env) => join(factoryHome(env), "agent");
+
+const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
+const packageName = (dir) => {
+	try {
+		return readJson(join(dir, "package.json")).name;
+	} catch {
+		return undefined;
+	}
+};
+
+/** The installed pi: its CLI entry and version. */
+export function findPi() {
+	let dir = dirname(fileURLToPath(import.meta.resolve(PI_PACKAGE)));
+	while (packageName(dir) !== PI_PACKAGE) {
+		if (dirname(dir) === dir) throw new Error(`cannot locate ${PI_PACKAGE}; run npm install in ${ROOT}`);
+		dir = dirname(dir);
+	}
+	const pkg = readJson(join(dir, "package.json"));
+	return { cli: join(dir, pkg.bin.pi), version: pkg.version };
+}
+
+/**
+ * Fill factory defaults into agent-dir settings without overriding the user's choices. The package
+ * entry points at this checkout; entries for other factory checkouts are dropped so the provider
+ * and subagent tool are never registered twice.
+ */
+export function mergeSettings(existing, root = ROOT) {
+	const settings = { ...existing };
+	settings.defaultProvider ??= DEFAULT_PROVIDER;
+	settings.defaultModel ??= DEFAULT_MODEL;
+	const ours = packageName(root);
+	const packages = (Array.isArray(settings.packages) ? settings.packages : []).filter(
+		(p) => !(typeof p === "string" && isAbsolute(p) && p !== root && packageName(p) === ours),
+	);
+	if (!packages.includes(root)) packages.push(root);
+	settings.packages = packages;
+	return settings;
+}
+
+/** Ensure settings.json and the `agents` link exist. Returns warnings. */
+export function ensureAgentDir(env = process.env, root = ROOT) {
+	const dir = agentDir(env);
+	const warnings = [];
+	mkdirSync(dir, { recursive: true });
+
+	const settingsFile = join(dir, "settings.json");
+	const before = existsSync(settingsFile) ? readFileSync(settingsFile, "utf8") : "{}";
+	const after = `${JSON.stringify(mergeSettings(JSON.parse(before), root), null, 2)}\n`;
+	if (after !== before) writeFileSync(settingsFile, after);
+
+	const link = join(dir, "agents");
+	const target = join(root, "agents");
+	const stat = lstatSync(link, { throwIfNoEntry: false });
+	if (stat && !stat.isSymbolicLink()) {
+		warnings.push(`${link} is not a link to ${target}; factory agents are not loaded`);
+	} else if (!stat || readlinkSync(link) !== target) {
+		if (stat) unlinkSync(link);
+		symlinkSync(target, link, "dir");
+	}
+	return warnings;
+}
+
+/** The pi command line and environment for `factory <args>`. */
+export function buildLaunch(args, env = process.env, pi = findPi()) {
+	return {
+		command: process.execPath,
+		args: [pi.cli, ...args],
+		env: { ...env, PI_CODING_AGENT_DIR: agentDir(env) },
+	};
+}
+
+export async function main(argv) {
+	if (argv[0] === "doctor") {
+		const { doctor } = await import("./doctor.mjs");
+		process.exit(await doctor());
+	}
+	for (const warning of ensureAgentDir()) console.error(`factory: warning: ${warning}`);
+	const launch = buildLaunch(argv);
+	const child = spawn(launch.command, launch.args, { stdio: "inherit", env: launch.env });
+	child.on("exit", (code, signal) => {
+		if (signal) process.kill(process.pid, signal);
+		else process.exit(code ?? 1);
+	});
+}

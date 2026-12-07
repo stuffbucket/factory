@@ -11,4 +11,22 @@ A software factory built on **stock pi** (`@earendil-works/pi-coding-agent`). pi
 | `ops/` | Local infrastructure (VictoriaLogs, VictoriaMetrics). |
 | `docs/` | Design notes, risk policy, evidence conventions. |
 
+## Run it
+
+```sh
+npm install
+bin/factory doctor                      # node, pi, gateway + models, VictoriaLogs/Metrics, hc
+bin/factory                             # interactive pi with the factory package, in any repo
+bin/factory --no-session -p "..."       # headless; all args pass through to pi
+```
+
+`bin/factory` runs the pinned local pi with `PI_CODING_AGENT_DIR=${FACTORY_HOME:-~/.local/state/factory}/agent`,
+so it never writes `.pi/` into the repo you run it in. On each start it ensures that agent dir's
+`settings.json` loads this package and defaults to `maximal/claude-opus-5-5-20260301`, and that
+`agent/agents` links to this repo's `agents/`, where the vendored subagent extension looks for
+user-scope agents. Models are named `maximal/<gateway model id>`.
+
+Working on this repo with plain `npx pi`: `.pi/settings.json` loads this package from `..` once the
+project is trusted (`/trust`, or `-a` for one run).
+
 See `AGENTS.md` for how work is done here.

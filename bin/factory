@@ -1,0 +1,5 @@
+#!/usr/bin/env node
+// factory: stock pi with the factory package. `factory doctor` checks the environment.
+import { main } from "../scripts/launcher.mjs";
+
+await main(process.argv.slice(2));
