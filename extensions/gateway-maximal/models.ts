@@ -10,11 +10,16 @@
  *   - Wire API outside /responses: Anthropic models take /v1/messages; the rest take
  *     /chat/completions, which rejects requests carrying max_completion_tokens.
  *   - Effort levels: Claude 5+ uses adaptive effort low..max; others take reasoning_effort low..high.
+ *
+ * Prices are a third fact the catalog lacks. They come from pi's built-in model registry;
+ * no price table lives here.
  */
+import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import type { ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 
 type Level = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 type ThinkingMap = Partial<Record<Level, string | null>>;
+type ModelCost = ProviderModelConfig["cost"];
 
 export interface CatalogModel {
 	id: string;
@@ -73,6 +78,25 @@ export function parseResponsesEfforts(body: unknown): Map<string, string[]> {
 	return efforts;
 }
 
+// First-party list prices; github-copilot last because it copies list prices and is pi's only
+// source for mai-code-*. Resellers and clouds (bedrock, openrouter, vercel, azure) add markups.
+const PRICE_PROVIDERS = ["anthropic", "openai", "google", "xai", "github-copilot"] as const;
+
+/** Registry price for a gateway id, trying it as-is and then without a trailing -YYYYMMDD. */
+export function registryCost(id: string): ModelCost | undefined {
+	for (const candidate of new Set([id, id.replace(/-\d{8}$/, "")])) {
+		for (const p of PRICE_PROVIDERS) {
+			const match = getBuiltinModels(p).find((m) => m.id === candidate);
+			if (match) return structuredClone(match.cost); // tiers must not be shared with the registry
+		}
+	}
+	return undefined;
+}
+
+export function isUnpriced(cost: ModelCost): boolean {
+	return cost.input === 0 && cost.output === 0 && cost.cacheRead === 0 && cost.cacheWrite === 0;
+}
+
 /** Map pi thinking levels onto a /responses model's advertised efforts; "off" is sent as "none". */
 function responsesLevelMap(efforts: string[]): ThinkingMap {
 	const best = (...prefs: string[]) => prefs.find((e) => efforts.includes(e)) ?? "high";
@@ -102,7 +126,7 @@ export function buildModels(
 				name: m.displayName ?? m.id,
 				reasoning,
 				input,
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				cost: registryCost(m.id) ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 				contextWindow: m.maxInputTokens || 128_000,
 				maxTokens: m.maxTokens || 16_384,
 			};

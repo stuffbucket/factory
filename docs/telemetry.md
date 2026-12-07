@@ -118,6 +118,11 @@ Tokens, cost and LLM latency per session:
 _time:24h event:llm_response | stats by (session_id, model) sum(input_tokens) input, sum(output_tokens) output, sum(cache_read_tokens) cache_read, sum(cost_usd) cost_usd, avg(latency_ms) avg_latency_ms
 ```
 
+LLM calls with no price (cost reported as 0):
+```
+_time:24h event:llm_response cost_usd:=0 total_tokens:>0 | stats by (model) count() calls, sum(total_tokens) tokens
+```
+
 Run time per agent (with its parent):
 ```
 _time:24h event:agent_settled | stats by (agent_id, parent_agent_id) count() runs, avg(duration_ms) avg_run_ms
@@ -138,6 +143,11 @@ sum by (model, kind) (increase(factory_llm_tokens_total[5m])) / 5
 Cost per agent run:
 ```
 sum(increase(factory_llm_cost_usd_total[1h])) / sum(increase(factory_agent_runs_total[1h]))
+```
+
+Models with tokens but no cost:
+```
+sum by (model) (factory_llm_tokens_total) unless on (model) (sum by (model) (factory_llm_cost_usd_total) > 0)
 ```
 
 Tool error rate:

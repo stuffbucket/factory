@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, test } from "node:test";
+import { calculateCost } from "@earendil-works/pi-ai";
+import { getBuiltinModel } from "@earendil-works/pi-ai/providers/all";
 import register, { discover, gatewayUrl, PROVIDER } from "./index.ts";
+import { buildModels, isUnpriced, registryCost } from "./models.ts";
 
 const catalog = {
 	data: [
@@ -17,6 +20,8 @@ const capabilities = {
 	data: [{ id: "gemini-4-neon", capabilities: { image_input: { supported: false }, thinking: { supported: true } } }],
 };
 const responses = { models: [{ slug: "gpt-6-sol", supported_reasoning_levels: [{ effort: "none" }, { effort: "low" }, { effort: "xhigh" }] }] };
+// Served under /unpriced so only the warning test discovers it: discover() warns once per id per process.
+const unpricedCatalog = { data: [{ id: "acme-1", owned_by: "Acme", max_input_tokens: 8000, max_tokens: 1000 }] };
 
 let server: Server;
 let base: string;
@@ -26,6 +31,7 @@ before(async () => {
 	server = createServer((req, res) => {
 		seen.push(`${req.url} ${req.headers["anthropic-version"] ?? ""}`.trim());
 		const url = new URL(req.url ?? "/", "http://x");
+		if (url.pathname === "/unpriced/v1/models") return void res.writeHead(200).end(JSON.stringify(unpricedCatalog));
 		if (url.pathname !== "/v1/models") return void res.writeHead(404).end();
 		const body = url.searchParams.has("client_version") ? responses : req.headers["anthropic-version"] ? capabilities : catalog;
 		res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
@@ -64,6 +70,52 @@ describe("gateway-maximal", () => {
 		assert.equal(gemini.name, "gemini-4-neon");
 		assert.deepEqual(gemini.input, ["text"]);
 		assert.deepEqual(gemini.compat, { maxTokensField: "max_tokens" });
+	});
+
+	test("discover prices models from pi's built-in registry", async () => {
+		const byId = new Map((await discover(base)).map((m) => [m.id, m]));
+		assert.deepEqual(byId.get("claude-opus-5-5-20260301")!.cost, getBuiltinModel("anthropic", "claude-opus-5-5")!.cost);
+		assert.deepEqual(byId.get("gpt-6-sol")!.cost, getBuiltinModel("openai", "gpt-6-sol")!.cost);
+		assert.deepEqual(byId.get("gemini-4-neon")!.cost, getBuiltinModel("google", "gemini-4-neon")!.cost);
+	});
+
+	test("a priced model charges input, output, cache read and cache write", async () => {
+		const opus = (await discover(base)).find((m) => m.id === "claude-opus-5-5-20260301")!;
+		const million = { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6, totalTokens: 4e6 };
+		const cost = calculateCost(opus as Parameters<typeof calculateCost>[0], { ...million, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } });
+		assert.deepEqual(cost, { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, total: 29.2, totalFromProvider: false });
+	});
+
+	test("registryCost strips a date suffix, falls back to github-copilot and copies the price", () => {
+		assert.deepEqual(registryCost("claude-sonnet-5-5-20260301"), getBuiltinModel("anthropic", "claude-sonnet-5-5")!.cost);
+		assert.deepEqual(registryCost("mai-code-2"), getBuiltinModel("github-copilot", "mai-code-2")!.cost);
+
+		const registry = getBuiltinModel("openai", "gpt-6-sol")!.cost;
+		const gpt = registryCost("gpt-6-sol")!;
+		assert.deepEqual(gpt.tiers, registry.tiers);
+		assert.notEqual(gpt, registry);
+		gpt.tiers![0]!.input = 999;
+		assert.notEqual(registry.tiers![0]!.input, 999);
+
+		assert.equal(registryCost("no-such-model"), undefined);
+		assert.equal(registryCost("gpt-5.6-sol-fast"), undefined); // only a reseller lists it
+	});
+
+	test("a model missing from the registry costs $0", () => {
+		const [acme] = buildModels(base, [{ id: "acme-1", ownedBy: "Acme", maxInputTokens: 8000, maxTokens: 1000 }]);
+		assert.deepEqual(acme!.cost, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+		assert.ok(isUnpriced(acme!.cost));
+	});
+
+	test("discover names unpriced models on stderr once", async (t) => {
+		const error = t.mock.method(console, "error", () => {});
+		await discover(`${base}/unpriced`);
+		assert.deepEqual(
+			error.mock.calls.map((c) => c.arguments),
+			[["[gateway-maximal] no price in pi's model registry, cost reports $0 for: acme-1"]],
+		);
+		await discover(`${base}/unpriced`);
+		assert.equal(error.mock.callCount(), 1);
 	});
 
 	test("extension registers provider `maximal` with discovered models", async () => {
