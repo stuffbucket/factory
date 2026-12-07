@@ -216,7 +216,10 @@ const ruleCases = [
   ["R3 fail on an empty architect skip", "R3", [skill("how"), say("architect skipped:"), commit()], "fail"],
   ["R3 one nontrivial file needs only how", "R3", [skill("how"), commit(STAT(1, 25, 2))], "pass"],
   ["R3 fail when how came after the commit", "R3", [commit(), skill("how"), skill("architect")], "fail"],
-  ["R3 size unknown fails closed", "R3", [skill("how"), commit("[b 1a2b3c4] msg\n")], "fail", /size unknown/],
+  ["R3 size unknown is n/a with a reason", "R3", [skill("how"), commit("[b 1a2b3c4] msg\n")], "n/a", /size unknown/],
+  ["R3 grades the PR size when the commits printed no stat", "R3", [skill("how"), commit("[b 1a2b3c4] msg\n")], "fail", /7 files, 268 lines; architect not loaded/, { prSize: { files: 7, lines: 268 } }],
+  ["R3 PR size wins over commit stats", "R3", [skill("how"), commit(STAT(1, 5, 1))], "fail", /7 files, 268 lines/, { prSize: { files: 7, lines: 268 } }],
+  ["R3 PR size below threshold is n/a", "R3", [commit()], "n/a", /below/, { prSize: { files: 1, lines: 3 } }],
   ["R3 a failed commit is not a commit", "R3", [["call", "bash", { command: "git commit -m x" }, "hook rejected", { isError: true }]], "n/a"],
   ["R3 counts the lead's own edits", "R3", [edit("a.ts"), edit("b.ts")], "fail", /2 files/],
   ["R4 pass", "R4", [skill("deslop"), commit()], "pass"],
@@ -242,9 +245,9 @@ const ruleCases = [
   ["R7 n/a without changes", "R7", [say("investigated")], "n/a"],
   ["R7 grades a subagent that did the work itself", "R7", [sub({ agent: "lead-agent", task: "edit and commit" })], "pass", /lead-agent/],
 ];
-for (const [name, id, steps, expected, reason] of ruleCases) {
+for (const [name, id, steps, expected, reason, over] of ruleCases) {
   test(`rule ${name}`, () => {
-    const v = verdict(id, steps);
+    const v = verdict(id, steps, over);
     assert.equal(v.result, expected, v.reason);
     if (reason) assert.match(v.reason, reason);
   });
@@ -254,12 +257,13 @@ const prBodyCases = [
   ["tied in the same sentence", "Boundary Discipline: kept the parse in `parseTranscript`.", "pass"],
   ["tied by the next sentence", "**Laziness Protocol.** Dropped the wrapper class in lib/x.ts.", "pass"],
   ["tied later in the same list item", "- **Boundary Discipline.** The parser owns the JSON. I removed the guard around `push` because it never throws.", "pass"],
-  ["verb and token split across sentences", "- **Boundary Discipline.** I removed a guard. It lived in `push`.", "fail"],
+  ["verb and token split across sentences", "- **Boundary Discipline.** I removed a guard. It lived in `push`.", "pass"],
   ["slug alias", "principle-prove-it-works made me run it, because the 3 fixtures disagreed.", "pass"],
   ["cited without a decision", "Laziness Protocol applied throughout.", "fail", /Laziness Protocol/],
   ["decision verb without a concrete token", "Boundary Discipline mattered because it did.", "fail"],
   ["one tied and one loose", "Boundary Discipline. Kept guards in `parse.ts`.\nFix Root Causes helped.", "fail", /Fix Root Causes/],
   ["no principle named", "Summary of the change.", "fail", /names no principle/],
+  ["a bare list of names", "Principles: Laziness Protocol, Prove It Works, Boundary Discipline.", "fail", /cited without a decision/],
 ];
 for (const [name, prBody, expected, reason] of prBodyCases) {
   test(`rule R8 ${name}`, () => {
@@ -277,6 +281,29 @@ test("rule R8 is n/a without a PR body and says why", () => {
 test("citations: a principle named in two places is tied if either is", () => {
   const body = "Prove It Works.\n\nLater, Prove It Works again. Moved the check into `scripts/x.mjs`.";
   assert.deepEqual(citations(body, ctx.principles), [{ name: "Prove It Works", tied: true }]);
+});
+
+const body = (name) => readFileSync(join(here, "fixtures/lead-conformance", `${name}.md`), "utf8");
+const byName = (cs) => [...cs].sort((a, b) => a.name.localeCompare(b.name));
+
+test("R8 ties every citation in PR #39's body", () => {
+  const prBody = body("pr39-body");
+  const tied = (name) => ({ name, tied: true });
+  assert.deepEqual(
+    byName(citations(prBody, ctx.principles)),
+    byName(["Separate Before Serializing Shared State", "Make Operations Idempotent", "Laziness Protocol", "Boundary Discipline", "Prove It Works"].map(tied)),
+  );
+  const v = verdict("R8", [say("x")], { prBody });
+  assert.equal(v.result, "pass", v.reason);
+});
+
+test("R8 fails a body whose citations only restate the principles", () => {
+  const prBody = body("decorative-body");
+  const names = ["Laziness Protocol", "Prove It Works", "Boundary Discipline", "Fix Root Causes", "Make Operations Idempotent"];
+  assert.deepEqual(byName(citations(prBody, ctx.principles)), byName(names.map((name) => ({ name, tied: false }))));
+  const v = verdict("R8", [say("x")], { prBody });
+  assert.equal(v.result, "fail", v.reason);
+  for (const n of names) assert.match(v.reason, new RegExp(n));
 });
 
 test("R2 helpers: steps, anchors and checklist items", () => {
