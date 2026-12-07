@@ -21,6 +21,7 @@ prompt="/skill:lead-mode $(awk 'NR == 1 && /^---$/ { fm = 1; next } fm && /^---$
 # Keep the transcript: pstack's reflect / continual-learning / workflow-from-chats skills and the
 # lead-mode conformance check read it. One directory per run, so a run's transcript is easy to find.
 run="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+export FACTORY_RUN="$run"
 export FACTORY_RUN_DIR="${FACTORY_HOME:-$HOME/.local/state/factory}/runs/$id/$run"
 mkdir -p "$FACTORY_RUN_DIR"
 echo "factory-worker: $id run $run, transcript in $FACTORY_RUN_DIR" >&2

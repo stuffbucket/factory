@@ -4,12 +4,13 @@
  * Counters and histograms accumulate in-process and are pushed as Prometheus text to
  * /api/v1/import/prometheus every FACTORY_METRICS_INTERVAL_MS (default 10s) and on
  * session shutdown. Every series carries the process identity labels (factory_id,
- * agent_id, parent_agent_id, herdr_terminal, herdr_session); session_id, cwd, branch and
- * model live on the factory_agent_info series only, to keep counter cardinality flat.
+ * agent_id, parent_agent_id, herdr_terminal, herdr_session); run, issue (the leases held, from
+ * telemetry-swarm), session_id, cwd, branch and model live on the factory_agent_info series
+ * only, to keep counter cardinality flat.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getProcessIdentity, sessionIdentity, type IdentityContext, type ProcessIdentity } from "../../lib/identity.ts";
-import { baseUrl, droppedCounts, postQuietly, recordDropped, subscribeTelemetry, telemetryEnabled } from "../../lib/telemetry.ts";
+import { baseUrl, droppedCounts, postQuietly, recordDropped, subscribeContext, subscribeTelemetry, telemetryEnabled } from "../../lib/telemetry.ts";
 import { Registry, type Labels, type Rendered } from "./registry.ts";
 
 export interface TelemetryMetricsOptions {
@@ -31,7 +32,7 @@ export function createTelemetryMetrics(options: TelemetryMetricsOptions = {}) {
     const intervalMs = options.intervalMs ?? (Number(process.env.FACTORY_METRICS_INTERVAL_MS) || 10_000);
     const timeoutMs = options.timeoutMs ?? 2000;
     const base = options.identity ?? getProcessIdentity();
-    const common: Labels = { ...base };
+    const { run, ...common } = base;
     const reg = new Registry();
 
     let timer: ReturnType<typeof setInterval> | undefined;
@@ -39,11 +40,13 @@ export function createTelemetryMetrics(options: TelemetryMetricsOptions = {}) {
     let lastCtx: IdentityContext | undefined;
     let runStartedAt: number | undefined;
     let lastStopReason: string | undefined;
+    let issues: number[] = [];
 
     const refreshInfo = () => {
       const s = sessionIdentity(lastCtx);
       reg.clearGauge("factory_agent_info");
-      reg.set("factory_agent_info", { session_id: s.session_id, cwd: s.cwd, branch: s.branch, model: s.model }, 1);
+      const issue = issues.length > 0 ? issues.join(",") : undefined;
+      reg.set("factory_agent_info", { run, issue, session_id: s.session_id, cwd: s.cwd, branch: s.branch, model: s.model }, 1);
       for (const [signal, n] of Object.entries(droppedCounts())) reg.set("factory_telemetry_dropped_total", { signal }, n);
     };
 
@@ -72,6 +75,10 @@ export function createTelemetryMetrics(options: TelemetryMetricsOptions = {}) {
       timer = setInterval(() => void push(), intervalMs);
       timer.unref?.();
     };
+
+    subscribeContext(pi.events, (c) => {
+      issues = c.issues;
+    });
 
     subscribeTelemetry(pi.events, (f) => {
       if (!f.counter) return;

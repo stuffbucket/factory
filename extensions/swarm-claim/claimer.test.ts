@@ -77,8 +77,10 @@ test("a restarted factory re-adopts its own leases only; releaseAll gives them b
   await a.claimer.claim(1);
   await b.claim(2);
   await a.store.acquire("issue-test-x", "fa"); // not an issue key: ignored
-  const restarted = new Claimer({ store: a.store, owner: "fa", listReady: async () => [] });
+  const adopted: string[] = [];
+  const restarted = new Claimer({ store: a.store, owner: "fa", listReady: async () => [], onEvent: (e, l) => adopted.push(`${e} ${l.key}`) });
   assert.deepEqual(await restarted.adopt(), [1]);
+  assert.deepEqual(adopted, ["renewed issue-1"]);
   await restarted.releaseAll();
   assert.equal(await a.store.read("issue-1"), null);
   assert.equal((await a.store.read("issue-2"))?.owner, "fb");

@@ -6,7 +6,7 @@ Claims and holds a lease on one work item (an open issue labeled `factory:ready`
 - **Tool `swarm_release`** `{ issue }`: gives a held lease back.
 - **Command `/swarm-claim [n]`**: the same claim, for a human.
 - **Hooks:** `session_start` re-adopts this factory's leases and starts renewing every TTL/3 (TTL 10 min). `session_shutdown` stops renewing and, on quit, releases every held lease.
-- **Events** on `pi.events`: `swarm:lease-acquired`, `swarm:lease-renewed`, `swarm:lease-released`, `swarm:lease-lost` with `{ factory_id, agent_id, issue, lease_sha, epoch }`.
+- **Events** on `pi.events`: `swarm:lease-acquired`, `swarm:lease-renewed`, `swarm:lease-released`, `swarm:lease-lost` with `{ factory_id, agent_id, issue, lease_sha, epoch }`. `adopt` on session_start reports each re-adopted lease as `renewed`.
 
 The lease is the git ref `refs/heads/swarm/lease/issue-<n>` on the checkout's `origin`, written only with compare-and-swap pushes (`lease.ts`). `scripts/swarm-race.mjs` checks that a live remote applies them atomically. The label `factory:claimed` and a "claimed by" comment are advisory mirrors for humans.
 

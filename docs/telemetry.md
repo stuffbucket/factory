@@ -8,7 +8,9 @@ Two extensions report the harness's own performance in real time:
 | `extensions/telemetry-metrics` | counters, histograms, heartbeat | VictoriaMetrics `/api/v1/import/prometheus` |
 
 Start the backends with `docker-compose -f ops/victoria/docker-compose.yml up -d` (see `ops/victoria/README.md`).
-Other extensions report facts through them instead of sending their own HTTP. They publish a `TelemetryFact` (`lib/telemetry.ts`) on the `factory:telemetry` channel of `pi.events`. telemetry-logs ships it as one record with the usual identity fields, and telemetry-metrics adds its optional counter increment. `extensions/telemetry-skills` is the first producer.
+Other extensions report facts through them instead of sending their own HTTP. They publish a `TelemetryFact` (`lib/telemetry.ts`) on the `factory:telemetry` channel of `pi.events`. telemetry-logs ships it as one record with the usual identity fields, and telemetry-metrics adds its optional counter increment. A fact may set its own `level`, and telemetry-logs derives one when it doesn't. `extensions/telemetry-skills` and `extensions/telemetry-swarm` are the producers.
+
+telemetry-swarm also publishes the set of issues this agent holds, `{ issues: [17, 23] }`, on the `factory:telemetry-context` channel each time the set changes. Both sinks keep the latest set and stamp it on what they send as `issue`.
 
 Both extensions are fire-and-forget: they never throw into pi, never block a turn on the network, and do nothing useful (but no harm) when the backends are down. Dropped records are counted in `factory_telemetry_dropped_total{signal}`.
 
@@ -21,26 +23,30 @@ Both extensions are fire-and-forget: they never throw into pi, never block a tur
 | `FACTORY_VLOGS_URL` | `http://127.0.0.1:9428` | VictoriaLogs base URL |
 | `FACTORY_VM_URL` | `http://127.0.0.1:8428` | VictoriaMetrics base URL |
 | `FACTORY_METRICS_INTERVAL_MS` | `10000` | metrics push interval |
-| `FACTORY_ID` | hostname | which factory |
+| `FACTORY_ID` | `adhoc` | which factory |
 | `FACTORY_AGENT_ID` | `pi-<pid>-<random>` | this agent |
 | `FACTORY_PARENT_AGENT_ID` | unset | the agent that spawned this one |
+| `FACTORY_RUN` | set by `bin/factory` | which run. `factory-worker.sh` sets the worker's run id. Otherwise `bin/factory` sets `<cwd basename>-<UTC yyyymmddThhmmssZ>`. Subagents inherit it |
 
-A spawner links a child agent to itself by passing `childAgentEnv()` from `lib/identity.ts` (sets `FACTORY_ID` and `FACTORY_PARENT_AGENT_ID`).
+A spawner links a child agent to itself by passing `childAgentEnv()` from `lib/identity.ts` (sets `FACTORY_PARENT_AGENT_ID`, and `FACTORY_ID` unless it is `adhoc`).
 
 ## Label schema (`lib/identity.ts`)
 
 | Label | Source | On logs | On metrics |
 |---|---|---|---|
-| `factory_id` | `FACTORY_ID`, else short hostname | every record (stream field) | every series |
+| `factory_id` | `FACTORY_ID`, else `adhoc` | every record (stream field) | every series |
 | `agent_id` | `FACTORY_AGENT_ID`, else generated once per process | every record (stream field) | every series |
 | `parent_agent_id` | `FACTORY_PARENT_AGENT_ID` | when set | when set |
+| `run` | `FACTORY_RUN` | every record, when set | `factory_agent_info` only |
+| `issue` | issues whose lease this agent holds, via `extensions/telemetry-swarm`, e.g. `17` or `17,23` | every record while it holds one | `factory_agent_info` only |
+| `level` | `info`, `warn` or `error`, from the event or the producer | every record | no |
 | `herdr_terminal` | `HC_TERMINAL_ID` (set by herdr-core `hc` for every program it runs), else `HERDR_TERMINAL_ID` | when set | when set |
 | `herdr_session` | `HC_SESSION`, else `HERDR_SESSION` | when set | when set |
 | `session_id` | `ctx.sessionManager.getSessionId()` | every record | `factory_agent_info` only |
 | `cwd`, `branch` | `ctx.cwd`, `.git/HEAD` (worktree-aware, no subprocess) | every record | `factory_agent_info` only |
 | `model` | `provider/id` | every record | token/cost/LLM series, `factory_agent_info` |
 
-Cardinality: process-level labels are constant per process, so they add one series set per agent, not per event. `session_id`, `cwd` and `branch` change within a process and would multiply counter series, so they live only on the `factory_agent_info` gauge (value 1); join on `agent_id` when you need them.
+Cardinality: process-level labels are constant per process, so they add one series set per agent, not per event. `session_id`, `cwd`, `branch` and `issue` change within a process and would multiply counter series. `run` adds nothing `agent_id` doesn't already split. All five live only on the `factory_agent_info` gauge (value 1); join on `agent_id` when you need them.
 
 VictoriaLogs stream = `{factory_id, agent_id}` (one stream per agent process). Everything else is a regular field.
 
@@ -62,8 +68,26 @@ VictoriaLogs stream = `{factory_id, agent_id}` (one stream per agent process). E
 | `skill_loaded` | `skill`, `file` (relative to the skill dir), `via=read\|command`, `tool_call_id` (read) |
 | `subagent_spawned` | `agent` (role), `mode=single\|parallel\|chain`, `ok`, `tool_call_id` |
 | `lead_conformance` | `rule`, `rule_id`, `result`, `reason`, `run`, `session_id`, `pr` (one record per rule, pushed by `scripts/lead-conformance.mjs`) |
+| `lease_acquired` / `lease_released` / `lease_lost` | `lease_issue`, `epoch`, `lease_sha` (`lease_lost` is level `error`) |
 
-Every record during a turn carries `turn_index`. `_msg` is a short human summary (`tool_end bash ok 13ms`).
+Every record during a turn carries `turn_index`.
+
+`_msg` is `<tag> │ <summary>`, for example `factory-a#17 │ tool_end bash ok 13ms`. The separator is U+2502 with a space on each side. The tag is the owner, then `#` and the issues held: `factory-a`, `factory-a#17`, `factory-a#17,23`. Past three issues it shows the first three and a count, `factory-a#1,2,3+2`. The owner is `factory_id`, or `adhoc:<cwd basename>` when `factory_id` is `adhoc`, e.g. `adhoc:w`.
+
+`level` is whatever the producer set, else the first row below that matches, else `info`:
+
+| Event | Condition | `level` |
+|---|---|---|
+| `llm_response` | `stop_reason` is `error` | `error` |
+| `llm_response` | `stop_reason` is `aborted` | `warn` |
+| `provider_response` | `status` is 408 or 429 | `warn` |
+| `provider_response` | `status` >= 400 | `error` |
+| `compaction` | `ok` is false and `aborted` | `warn` |
+| `compaction` | `ok` is false | `error` |
+| `agent_settled` | `aborted` | `warn` |
+| `session_shutdown` | `telemetry_dropped` > 0 | `warn` |
+| any | `ok` is false (`tool_end`, `subagent_spawned`) | `warn` |
+| `lease_lost` | set by the producer | `error` |
 
 ## Metrics
 
@@ -72,7 +96,7 @@ All carry `factory_id`, `agent_id` and, when set, `parent_agent_id`, `herdr_term
 | Metric | Type | Labels |
 |---|---|---|
 | `factory_up` | gauge, 1 while running, 0 on shutdown | |
-| `factory_agent_info` | gauge, always 1 | `session_id`, `cwd`, `branch`, `model` |
+| `factory_agent_info` | gauge, always 1 | `run`, `issue`, `session_id`, `cwd`, `branch`, `model` |
 | `factory_turns_total` | counter | `outcome` |
 | `factory_tool_calls_total` | counter | `tool`, `outcome=ok\|error` |
 | `factory_tool_duration_seconds` | histogram | `tool` |
@@ -87,12 +111,29 @@ All carry `factory_id`, `agent_id` and, when set, `parent_agent_id`, `herdr_term
 | `factory_skill_loads_total` | counter | `skill`, `file`, `via=read\|command` |
 | `factory_subagent_spawns_total` | counter | `agent` |
 | `factory_lead_conformance` | gauge, always 1, one series per rule per run | `rule`, `result=pass\|fail\|n/a`, `run` |
+| `factory_lease_events_total` | counter | `kind=acquired\|released\|lost` |
 
 The skill and subagent events come from `extensions/telemetry-skills`. A skill load is a successful `read` of a file inside a loaded skill's directory, or a `/skill:<name>` command that pi expanded. A subagent spawn is one role in an executed `subagent` call: one for `agent`, one per `tasks[]` or `chain[]` entry. They never carry file contents, prompts, task text, or paths outside a skill directory, and `FACTORY_TELEMETRY_CONTENT` does not change that.
 
 Format: Prometheus text exposition, pushed with explicit timestamps. It keeps Prometheus counter/histogram semantics, so `rate()`, `increase()` and `histogram_quantile()` work unchanged, and label sets map one-to-one (Influx line protocol would turn fields into `measurement_field` names and lose the histogram convention). Counters are cumulative per process; each new series is first pushed with a 0 sample at its creation time so `increase()` counts short-lived agents exactly.
 
 Note: VictoriaMetrics instant queries skip the newest 30s (`-search.latencyOffset`).
+
+## Reading logs in the UI
+
+vmui is at http://127.0.0.1:9428/select/vmui/. Its default view shows `_time`, the level and `_msg`. The owner tag at the start of `_msg` says which factory or ad-hoc directory a line came from and which issues it held. vmui colors rows by the `level` field; records without one show as `other`.
+
+For a table:
+```
+* | fields _time, level, factory_id, issue, run, event, tool, _msg
+```
+
+Group by `_stream` for one group per agent process. Filters:
+
+- `issue:17` is a word match, so it also finds records stamped `17,23`.
+- `run:"<id>"` is one run, its subagents included.
+- `factory_id:adhoc` is every run started without `FACTORY_ID`.
+- `level:(warn or error)` is everything that went wrong.
 
 ## Queries
 
@@ -116,6 +157,11 @@ _time:1h event:tool_end | stats by (tool) quantile(0.95, duration_ms) p95_ms, av
 One session's timeline:
 ```
 session_id:"<id>" | sort by (_time) | fields _time, event, _msg, duration_ms
+```
+
+One run's problems:
+```
+run:"<id>" level:(warn or error) | sort by (_time) | fields _time, agent_id, issue, event, _msg
 ```
 
 Every failure, newest first:

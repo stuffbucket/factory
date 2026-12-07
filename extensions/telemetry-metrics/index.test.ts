@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { droppedCounts, publishTelemetry, recordDropped, resetDropped } from "../../lib/telemetry.ts";
+import { droppedCounts, publishContext, publishTelemetry, recordDropped, resetDropped } from "../../lib/telemetry.ts";
 import { captureServer, deadUrl, driveRun, fakePi, type CaptureServer } from "../../lib/testing.ts";
 import { createTelemetryMetrics } from "./index.ts";
 import { Registry, renderLabels } from "./registry.ts";
 
-const identity = { factory_id: "test-factory", agent_id: "agent-1", parent_agent_id: "lead-0" };
+const identity = { factory_id: "test-factory", agent_id: "agent-1", parent_agent_id: "lead-0", run: "run-1" };
 
 /** Parse Prometheus text into {name, labels, value, ts} samples. */
 function parse(body: string) {
@@ -88,7 +88,11 @@ describe("telemetry-metrics", () => {
       assert.equal(s.labels.agent_id, "agent-1");
       assert.equal(s.labels.parent_agent_id, "lead-0");
       assert.ok(Math.abs(s.ts - Date.now()) < 60_000);
-      if (s.name !== "factory_agent_info") assert.equal(s.labels.session_id, undefined, `${s.name} carries session_id`);
+      if (s.name !== "factory_agent_info") {
+        assert.equal(s.labels.session_id, undefined, `${s.name} carries session_id`);
+        assert.equal(s.labels.run, undefined, `${s.name} carries run`);
+        assert.equal(s.labels.issue, undefined, `${s.name} carries issue`);
+      }
     }
     const model = "local/claude-haiku-5-5";
     assert.equal(find(last, "factory_turns_total", { outcome: "completed" })!.value, 2);
@@ -108,9 +112,31 @@ describe("telemetry-metrics", () => {
     const info = find(last, "factory_agent_info")!;
     assert.equal(info.labels.session_id, "sess-test-1");
     assert.equal(info.labels.model, model);
+    assert.equal(info.labels.run, "run-1");
+    assert.equal(info.labels.issue, undefined, "no issue label while no lease is held");
 
     const first = parse(server.requests[0]!.body);
     assert.equal(find(first, "factory_up")!.value, 1);
+  });
+
+  it("factory_agent_info carries the held issues, and counters still do not", async () => {
+    const pi = fakePi();
+    createTelemetryMetrics({ url: server.url, identity, intervalMs: 60_000 })(pi.api);
+    publishContext(pi.events, { issues: [23, 17] });
+    publishTelemetry(pi.events, { event: "lease_acquired", msg: "lease_acquired #17", fields: {}, counter: { name: "factory_lease_events_total", labels: { kind: "acquired" } } });
+    await pi.emit("session_shutdown", { reason: "quit" });
+    const last = parse(server.requests.at(-1)!.body);
+    const info = find(last, "factory_agent_info")!;
+    assert.equal(info.labels.issue, "17,23");
+    assert.equal(info.labels.run, "run-1");
+    const lease = find(last, "factory_lease_events_total", { kind: "acquired" })!;
+    assert.equal(lease.value, 1);
+    assert.equal(lease.labels.run, undefined);
+    assert.equal(lease.labels.issue, undefined);
+
+    publishContext(pi.events, { issues: [] });
+    await pi.emit("session_shutdown", { reason: "quit" });
+    assert.equal(find(parse(server.requests.at(-1)!.body), "factory_agent_info")!.labels.issue, undefined);
   });
 
   it("counts the counter on a fact published on factory:telemetry, with identity labels", async () => {

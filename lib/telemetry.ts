@@ -51,6 +51,9 @@ export const TELEMETRY_CHANNEL = "factory:telemetry";
 
 export type FieldValue = string | number | boolean;
 
+export type Level = "info" | "warn" | "error";
+const isLevel = (v: unknown): v is Level => v === "info" || v === "warn" || v === "error";
+
 /** One fact a producer observed: one log record and, optionally, one counter increment. */
 export interface TelemetryFact {
   /** snake_case, /^[a-z][a-z0-9_]*$/. */
@@ -60,6 +63,8 @@ export interface TelemetryFact {
   fields: Record<string, FieldValue>;
   /** `name` must match /^factory_[a-z0-9_]+_total$/. */
   counter?: { name: string; labels: Record<string, string> };
+  /** Producer's verdict; sinks derive one otherwise. */
+  level?: Level;
 }
 
 /** The subset of pi's EventBus that facts travel on. */
@@ -88,6 +93,9 @@ const RESERVED_KEYS = new Set([
   "event",
   "turn_index",
   "le",
+  "level",
+  "run",
+  "issue",
 ]);
 const EVENT_RE = /^[a-z][a-z0-9_]*$/;
 const COUNTER_RE = /^factory_[a-z0-9_]+_total$/;
@@ -105,7 +113,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
  */
 export function parseFact(data: unknown): TelemetryFact | undefined {
   if (!isRecord(data)) return undefined;
-  const { event, msg, fields: rawFields, counter: rawCounter } = data;
+  const { event, msg, fields: rawFields, counter: rawCounter, level } = data;
   if (typeof event !== "string" || !EVENT_RE.test(event) || RESERVED_KEYS.has(event)) return undefined;
   if (typeof msg !== "string" || !msg) return undefined;
   if (!isRecord(rawFields)) return undefined;
@@ -125,6 +133,7 @@ export function parseFact(data: unknown): TelemetryFact | undefined {
     }
     fact.counter = { name: rawCounter.name, labels };
   }
+  if (isLevel(level)) fact.level = level;
   return fact;
 }
 
@@ -134,6 +143,37 @@ export function subscribeTelemetry(bus: Bus, sink: (fact: TelemetryFact) => void
     try {
       const fact = parseFact(data);
       if (fact) sink(fact);
+    } catch {
+      // Telemetry must never break the agent.
+    }
+  });
+}
+
+export const CONTEXT_CHANNEL = "factory:telemetry-context";
+
+/** Full snapshot of the issues this agent holds, ascending, unique, positive ints. Replaces the previous one. */
+export interface TelemetryContext {
+  issues: number[];
+}
+
+export function publishContext(bus: Bus, ctx: TelemetryContext): void {
+  bus.emit(CONTEXT_CHANNEL, ctx);
+}
+
+/** Boundary parse: keeps positive integers, deduped and ascending. Undefined for anything but `{ issues: [...] }`. */
+export function parseContext(data: unknown): TelemetryContext | undefined {
+  if (!isRecord(data) || !Array.isArray(data.issues)) return undefined;
+  const issues = new Set<number>();
+  for (const n of data.issues) if (Number.isSafeInteger(n) && n > 0) issues.add(n as number);
+  return { issues: [...issues].sort((a, b) => a - b) };
+}
+
+/** Subscribe a sink to context snapshots, with the same guard as `subscribeTelemetry`. */
+export function subscribeContext(bus: Bus, sink: (ctx: TelemetryContext) => void): () => void {
+  return bus.on(CONTEXT_CHANNEL, (data) => {
+    try {
+      const ctx = parseContext(data);
+      if (ctx) sink(ctx);
     } catch {
       // Telemetry must never break the agent.
     }
