@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, test } from "node:test";
+import { calculateCost } from "@earendil-works/pi-ai";
+import { getBuiltinModel } from "@earendil-works/pi-ai/providers/all";
 import register, { discover, gatewayUrl, PROVIDER } from "./index.ts";
 
 const catalog = {
@@ -64,6 +66,20 @@ describe("gateway-maximal", () => {
 		assert.equal(gemini.name, "gemini-4-neon");
 		assert.deepEqual(gemini.input, ["text"]);
 		assert.deepEqual(gemini.compat, { maxTokensField: "max_tokens" });
+	});
+
+	test("discover prices models from pi's built-in registry", async () => {
+		const byId = new Map((await discover(base)).map((m) => [m.id, m]));
+		assert.deepEqual(byId.get("claude-opus-5-5-20260301")!.cost, getBuiltinModel("anthropic", "claude-opus-5-5")!.cost);
+		assert.deepEqual(byId.get("gpt-6-sol")!.cost, getBuiltinModel("openai", "gpt-6-sol")!.cost);
+		assert.deepEqual(byId.get("gemini-4-neon")!.cost, getBuiltinModel("google", "gemini-4-neon")!.cost);
+	});
+
+	test("a priced model charges input, output, cache read and cache write", async () => {
+		const opus = (await discover(base)).find((m) => m.id === "claude-opus-5-5-20260301")!;
+		const million = { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6, totalTokens: 4e6 };
+		const cost = calculateCost(opus as Parameters<typeof calculateCost>[0], { ...million, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } });
+		assert.deepEqual(cost, { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, total: 29.2, totalFromProvider: false });
 	});
 
 	test("extension registers provider `maximal` with discovered models", async () => {
