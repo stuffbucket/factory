@@ -24,4 +24,8 @@ run="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 export FACTORY_RUN_DIR="${FACTORY_HOME:-$HOME/.local/state/factory}/runs/$id/$run"
 mkdir -p "$FACTORY_RUN_DIR"
 echo "factory-worker: $id run $run, transcript in $FACTORY_RUN_DIR" >&2
-exec "$ROOT/bin/factory" --session-dir "$FACTORY_RUN_DIR" --name "$id/$run" -p "$prompt" </dev/null
+rc=0
+"$ROOT/bin/factory" --session-dir "$FACTORY_RUN_DIR" --name "$id/$run" -p "$prompt" </dev/null || rc=$?
+node "$ROOT/scripts/lead-conformance.mjs" --push "$FACTORY_RUN_DIR" >"$FACTORY_RUN_DIR/conformance.json" \
+  || echo "factory-worker: lead-conformance could not grade $FACTORY_RUN_DIR" >&2
+exit "$rc"
