@@ -34,8 +34,9 @@ export function leadGate(pi: ExtensionAPI, opts: LeadGateOptions = {}): void {
     const gap = playbookGap(trace, c);
     if (!gap) return "";
     return [
-      `Copy these steps of playbooks/${gap.file} into your reply text (not only your reasoning) as a numbered checklist, keeping their numbers. ` +
-        "A step you will not do stays as `<n>. skip: <reason>`.",
+      `Call the \`checklist\` tool with these steps of playbooks/${gap.file}, one item each, keeping their numbers. ` +
+        "A step you will not do stays as `<n>. skip: <reason>`. " +
+        "Text you write between tool calls reaches the transcript only as a summary, so a checklist written as text does not count.",
       ...gap.missing.map((s: { n: number; line: string }) => `${s.n}. ${s.line}`),
     ].join("\n");
   };

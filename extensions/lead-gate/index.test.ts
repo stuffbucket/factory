@@ -76,7 +76,8 @@ test("edit and subagent are blocked after a playbook read with no checklist; the
   for (const [tool, input] of [["edit", EDIT], ["subagent", SUB]] as const) {
     const r = await g.call([readPlaybook, say("Let me delegate.")], tool, input);
     assert.ok(r?.block, tool);
-    assert.match(r.reason, /^lead-gate: R2 playbook-copied: bug-fix\.md step 1 .* not in the checklist\. Copy these steps of playbooks\/bug-fix\.md/);
+    assert.match(r.reason, /^lead-gate: R2 playbook-copied: bug-fix\.md step 1 .* not in the checklist\. Call the `checklist` tool with these steps of playbooks\/bug-fix\.md, one item each/);
+    assert.match(r.reason, /a checklist written as text does not count\.\n/);
     for (const line of STEP_LINES) assert.ok(r.reason.includes(`\n${line}`), line);
   }
   assert.deepEqual(g.logs.map((l) => [l._msg, l.rule_id, l.tool]), [["lead.gate.block", "R2", "edit"], ["lead.gate.block", "R2", "subagent"]]);
@@ -88,6 +89,13 @@ test("passes once the checklist is in assistant text, including the call's own m
   assert.equal(await g.call([readPlaybook], "subagent", SUB, CHECKLIST), undefined);
   const skips = STEP_LINES.map((l) => `${l.split(".")[0]}. skip: covered upstream`).join("\n");
   assert.equal(await g.call([readPlaybook, say(skips)], "edit", EDIT), undefined);
+});
+
+test("a checklist tool call satisfies R2", async () => {
+  const g = setup();
+  const recorded: Step = ["call", "checklist", { items: STEP_LINES }, CHECKLIST];
+  assert.equal(await g.call([readPlaybook, recorded], "edit", EDIT), undefined);
+  assert.equal(await g.call([readPlaybook, recorded], "subagent", SUB), undefined);
 });
 
 test("only the missing steps are listed", async () => {
