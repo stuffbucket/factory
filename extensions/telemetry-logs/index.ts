@@ -2,13 +2,25 @@
  * telemetry-logs: stream pi lifecycle events as structured JSON lines to VictoriaLogs.
  *
  * One record per interesting event (session, agent run, turn, assistant message, tool
- * execution, provider HTTP status, compaction, model change). Records are queued, sent in
+ * execution, provider HTTP status, compaction, model change). `_msg` starts with an owner tag and
+ * `level` is derived from the event (record.ts). Records are queued, sent in
  * batches to /insert/jsonline, and dropped (and counted) when VictoriaLogs is unreachable.
  * Prompts, tool arguments and outputs are only included with FACTORY_TELEMETRY_CONTENT=1.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getProcessIdentity, identity, modelLabel, type IdentityContext, type ProcessIdentity } from "../../lib/identity.ts";
-import { baseUrl, contentEnabled, postQuietly, recordDropped, subscribeTelemetry, telemetryEnabled, truncate } from "../../lib/telemetry.ts";
+import {
+  baseUrl,
+  contentEnabled,
+  postQuietly,
+  recordDropped,
+  subscribeContext,
+  subscribeTelemetry,
+  telemetryEnabled,
+  truncate,
+  type Level,
+} from "../../lib/telemetry.ts";
+import { levelOf, ownerTag } from "./record.ts";
 
 export interface TelemetryLogsOptions {
   /** VictoriaLogs base URL. Default: FACTORY_VLOGS_URL or http://127.0.0.1:9428. */
@@ -166,13 +178,22 @@ export function createTelemetryLogs(options: TelemetryLogsOptions = {}) {
     });
 
     let lastCtx: IdentityContext | undefined;
+    let issues: number[] = [];
     let turnIndex: number | undefined;
     let turnStartedAt: number | undefined;
     let runStartedAt: number | undefined;
     const toolStarts = new Map<string, number>();
 
-    const emit = (ctx: IdentityContext | undefined, event: string, msg: string, fields: Fields = {}) => {
-      const record: Fields = { _time: new Date().toISOString(), _msg: msg, event, ...identity(ctx, base) };
+    const emit = (ctx: IdentityContext | undefined, event: string, msg: string, fields: Fields = {}, level?: Level) => {
+      const id = identity(ctx, base);
+      const record: Fields = {
+        _time: new Date().toISOString(),
+        _msg: `${ownerTag(id.factory_id, id.cwd, issues)} │ ${msg}`,
+        event,
+        level: level ?? levelOf(event, fields),
+        ...id,
+      };
+      if (issues.length > 0) record.issue = issues.join(",");
       if (turnIndex !== undefined && !("turn_index" in fields)) record.turn_index = turnIndex;
       for (const [k, v] of Object.entries(fields)) if (v !== undefined) record[k] = v;
       shipper.push(record);
@@ -190,7 +211,10 @@ export function createTelemetryLogs(options: TelemetryLogsOptions = {}) {
       });
     };
 
-    subscribeTelemetry(pi.events, (f) => emit(lastCtx, f.event, f.msg, f.fields));
+    subscribeTelemetry(pi.events, (f) => emit(lastCtx, f.event, f.msg, f.fields, f.level));
+    subscribeContext(pi.events, (c) => {
+      issues = c.issues;
+    });
 
     on("session_start", (e, ctx) => emit(ctx, "session_start", `session_start ${e.reason}`, { reason: e.reason }));
 

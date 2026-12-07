@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { droppedCounts, publishTelemetry, resetDropped } from "../../lib/telemetry.ts";
+import { droppedCounts, publishContext, publishTelemetry, resetDropped } from "../../lib/telemetry.ts";
 import { captureServer, deadUrl, driveRun, fakePi, type CaptureServer } from "../../lib/testing.ts";
 import { createTelemetryLogs, insertUrl, LogShipper } from "./index.ts";
 
-const identity = { factory_id: "test-factory", agent_id: "agent-1", herdr_terminal: "term-9" };
+const identity = { factory_id: "test-factory", agent_id: "agent-1", run: "run-1", herdr_terminal: "term-9" };
 
 function records(server: CaptureServer): Record<string, any>[] {
   return server.requests.flatMap((r) =>
@@ -52,13 +52,18 @@ describe("telemetry-logs", () => {
       assert.equal(r.factory_id, "test-factory");
       assert.equal(r.agent_id, "agent-1");
       assert.equal(r.herdr_terminal, "term-9");
+      assert.equal(r.run, "run-1");
       assert.equal(r.session_id, "sess-test-1");
-      assert.ok(typeof r._msg === "string" && r._msg.length > 0);
+      assert.ok(typeof r._msg === "string" && r._msg.startsWith("test-factory │ "), r._msg);
+      assert.ok(["info", "warn", "error"].includes(r.level));
+      assert.equal("issue" in r, false);
       assert.ok(!Number.isNaN(Date.parse(r._time)));
     }
 
     const tool = recs.find((r) => r.event === "tool_end")!;
     assert.equal(tool.tool, "bash");
+    assert.equal(tool.level, "warn");
+    assert.equal(tool._msg, "test-factory │ tool_end bash error 42ms");
     assert.equal(tool.ok, false);
     assert.equal(tool.outcome, "error");
     assert.equal(tool.duration_ms, 42);
@@ -72,6 +77,7 @@ describe("telemetry-logs", () => {
     assert.equal(llm.cache_read_tokens, 300);
     assert.equal(llm.cost_usd, 0.00169);
     assert.equal(llm.stop_reason, "toolUse");
+    assert.equal(llm.level, "info");
     assert.ok(llm.latency_ms >= 750);
 
     const all = JSON.stringify(recs);
@@ -148,12 +154,51 @@ describe("telemetry-logs", () => {
     await pi.emit("session_shutdown", { reason: "quit" });
 
     const rec = records(server).find((r) => r.event === "skill_loaded")!;
-    assert.equal(rec._msg, "skill_loaded s SKILL.md read");
+    assert.equal(rec._msg, "test-factory │ skill_loaded s SKILL.md read");
+    assert.equal(rec.level, "info");
     assert.equal(rec.skill, "s");
     assert.equal(rec.file, "SKILL.md");
     assert.equal(rec.factory_id, "test-factory");
     assert.equal(rec.agent_id, "agent-1");
     assert.equal(rec.session_id, "sess-test-1");
+  });
+
+  it("a fact's level wins over the derived one", async () => {
+    const pi = fakePi();
+    createTelemetryLogs({ url: server.url, identity, flushIntervalMs: 60_000 })(pi.api);
+    publishTelemetry(pi.events, { event: "lease_lost", msg: "lease_lost #17", fields: { lease_issue: 17 }, level: "error" });
+    await pi.emit("session_shutdown", { reason: "quit" });
+    assert.equal(records(server).find((r) => r.event === "lease_lost")!.level, "error");
+  });
+
+  it("a published context stamps issue and the _msg tag on later records, and clearing it removes them", async () => {
+    const pi = fakePi();
+    createTelemetryLogs({ url: server.url, identity, flushIntervalMs: 60_000 })(pi.api);
+    await pi.emit("session_start", { reason: "startup" });
+    publishContext(pi.events, { issues: [17] });
+    await pi.emit("agent_start", {});
+    publishContext(pi.events, { issues: [17, 23] });
+    await pi.emit("turn_start", { turnIndex: 0 });
+    publishContext(pi.events, { issues: [] });
+    await pi.emit("agent_end", { messages: [] });
+    await pi.emit("session_shutdown", { reason: "quit" });
+
+    const by = (event: string) => records(server).find((r) => r.event === event)!;
+    assert.equal("issue" in by("session_start"), false);
+    assert.equal(by("agent_start").issue, "17");
+    assert.ok(by("agent_start")._msg.startsWith("test-factory#17 │ "));
+    assert.equal(by("turn_start").issue, "17,23");
+    assert.ok(by("turn_start")._msg.startsWith("test-factory#17,23 │ "));
+    assert.equal("issue" in by("agent_end"), false);
+    assert.ok(by("agent_end")._msg.startsWith("test-factory │ "));
+  });
+
+  it("an unconfigured run is tagged with its directory", async () => {
+    const pi = fakePi();
+    createTelemetryLogs({ url: server.url, identity: { factory_id: "adhoc", agent_id: "a" }, flushIntervalMs: 60_000 })(pi.api);
+    await pi.emit("agent_start", {}, { cwd: "/work/my repo" });
+    await pi.emit("session_shutdown", { reason: "quit" });
+    assert.equal(records(server).find((r) => r.event === "agent_start")!._msg, "adhoc:my-repo │ agent_start");
   });
 
   it("malformed events do not throw", async () => {
