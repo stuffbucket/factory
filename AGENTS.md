@@ -16,6 +16,14 @@
 - Helpers (subagents) work in the directory they are given, never create worktrees or branches, and report the files they changed.
 - One git writer per worktree.
 
+## herdr-core: leave other terminals alone
+
+The `factory` hc core also hosts terminals people open by hand, including whole Claude Code sessions. In it, and in any other hc core:
+
+- Kill only terminals you started, by the address `hc run` gave you. Never kill by name pattern, by label you didn't set, or "everything".
+- Never run `hc server stop`, `hc server restart`, or `hc update` against the `factory` or `default` session, and never delete `~/.local/state/herdr-core/<session>/`.
+- Need a disposable core for a test? Use your own session (`HC_SESSION=<task>-$$`, as `scripts/check-hc-compat.sh` does) and remove only that.
+
 ## Commands
 
 ```sh
