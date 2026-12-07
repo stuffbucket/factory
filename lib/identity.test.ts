@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { childAgentEnv, gitBranch, hostFactoryId, identity, processIdentity } from "./identity.ts";
+import { childAgentEnv, gitBranch, hostFactoryId, identity, isFactoryLead, processIdentity } from "./identity.ts";
 
 describe("identity", () => {
   it("prefers env vars", () => {
@@ -51,6 +51,24 @@ describe("identity", () => {
     const id = identity({ cwd: "/nonexistent", sessionManager: { getSessionId: () => "s-1" }, model: { provider: "local", id: "m" } }, base);
     assert.deepEqual(id, { factory_id: "f", agent_id: "a", session_id: "s-1", cwd: "/nonexistent", model: "local/m" });
     assert.deepEqual(identity(undefined, base), base);
+  });
+
+  it("isFactoryLead: the first process to ask for a factory is its lead, descendants are not", () => {
+    const env: Record<string, string | undefined> = {};
+    assert.equal(isFactoryLead("f", env, 1), true);
+    assert.equal(env.FACTORY_LEAD, "f@1");
+    assert.equal(isFactoryLead("f", env, 1), true, "same pid asking again (/reload) stays lead");
+    assert.equal(isFactoryLead("f", env, 2), false, "a child inheriting the mark is not lead");
+    assert.equal(env.FACTORY_LEAD, "f@1");
+  });
+
+  it("isFactoryLead: another factory's mark or a blank mark does not block", () => {
+    const env: Record<string, string | undefined> = { FACTORY_LEAD: "f@1" };
+    assert.equal(isFactoryLead("g", env, 2), true);
+    assert.equal(env.FACTORY_LEAD, "g@2");
+    const blank: Record<string, string | undefined> = { FACTORY_LEAD: "   " };
+    assert.equal(isFactoryLead("f", blank, 3), true);
+    assert.equal(blank.FACTORY_LEAD, "f@3");
   });
 
   it("childAgentEnv links a child back to this agent", () => {

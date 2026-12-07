@@ -96,6 +96,21 @@ export function getProcessIdentity(): ProcessIdentity {
   return cachedProcess;
 }
 
+/** Env var naming the process that acts for a factory, `<factory_id>@<pid>`. Child processes inherit it. */
+const FACTORY_LEAD = "FACTORY_LEAD";
+
+/**
+ * True if this process is its factory's lead: the first process in its tree to ask for `factoryId`.
+ * It marks `env`, so processes it spawns later (pi-subagent children inherit the environment) see
+ * another pid and get false. The same pid asking again (/reload, /new, /resume) gets true.
+ */
+export function isFactoryLead(factoryId: string, env: Env = process.env, pid = process.pid): boolean {
+  const mark = clean(env[FACTORY_LEAD]);
+  if (mark?.startsWith(`${factoryId}@`)) return mark === `${factoryId}@${pid}`;
+  env[FACTORY_LEAD] = `${factoryId}@${pid}`;
+  return true;
+}
+
 const branchCache = new Map<string, { branch: string | undefined; at: number }>();
 
 /** Current git branch for `cwd` by reading HEAD directly (no subprocess). Short sha when detached. */

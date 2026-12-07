@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { getProcessIdentity } from "../../lib/identity.ts";
+import { getProcessIdentity, isFactoryLead } from "../../lib/identity.ts";
 import { Claimer, type ReadyIssue } from "./claimer.ts";
 import { type Lease, LeaseStore } from "./lease.ts";
 
@@ -40,6 +40,8 @@ export default function (pi: ExtensionAPI) {
   // adopt each other's leases), so the swarm only runs with an explicit FACTORY_ID.
   const id = getProcessIdentity();
   const owner = process.env.FACTORY_ID?.trim() ? id.factory_id : undefined;
+  // Subagents inherit FACTORY_ID; only the factory's lead process may adopt, renew or release its leases (#27).
+  if (owner && !isFactoryLead(owner)) return;
   let claimer: Claimer | undefined;
   let timer: NodeJS.Timeout | undefined;
 
