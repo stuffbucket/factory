@@ -1,0 +1,46 @@
+# Local telemetry backends for factory. Loopback only; no auth.
+# VictoriaLogs:    http://127.0.0.1:9428  (UI: /select/vmui)
+# VictoriaMetrics: http://127.0.0.1:8428  (UI: /vmui)
+name: factory-victoria
+
+services:
+  victorialogs:
+    image: victoriametrics/victoria-logs:v1.55.0
+    command:
+      - -storageDataPath=/vlogs
+      - -httpListenAddr=:9428
+      - -retentionPeriod=30d
+    ports:
+      - "127.0.0.1:9428:9428"
+    volumes:
+      - vlogs:/vlogs
+    healthcheck:
+      # Distroless image: no shell or wget; the binary checks its own listener.
+      test: ["CMD", "/victoria-logs-prod", "-healthcheck", "-httpListenAddr=:9428"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:v1.157.0
+    command:
+      - -storageDataPath=/vmdata
+      - -httpListenAddr=:8428
+      - -retentionPeriod=90d
+    ports:
+      - "127.0.0.1:8428:8428"
+    volumes:
+      - vmdata:/vmdata
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8428/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  vlogs:
+  vmdata:
