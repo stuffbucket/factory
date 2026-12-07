@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# factory's hc: the pinned build in $FACTORY_HOME/bin, on its own hc session so it
+# never touches a user's normal herdr-core core, terminals or state.
+#   FACTORY_HC_SESSION=default scripts/hc ls   # use the user's shared (default) session instead
+set -euo pipefail
+FACTORY_HOME="${FACTORY_HOME:-$HOME/.local/state/factory}"
+export HC_SESSION="${FACTORY_HC_SESSION:-factory}"
+# Terminals the core starts append the caller's extra PATH entries, so agents inside find this hc.
+export PATH="$FACTORY_HOME/bin:$PATH"
+[ -x "$FACTORY_HOME/bin/hc" ] || { echo "error: $FACTORY_HOME/bin/hc missing; run scripts/build-hc.sh" >&2; exit 127; }
+exec "$FACTORY_HOME/bin/hc" "$@"
