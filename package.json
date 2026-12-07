@@ -9,6 +9,7 @@
   "engines": { "node": ">=22.19.0" },
   "bin": { "factory": "bin/factory" },
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
     "check": "tsc --noEmit -p tsconfig.json && npm test",
     "test": "node --test --test-reporter=spec 'extensions/**/*.test.ts' 'lib/**/*.test.ts' 'scripts/**/*.test.mjs'",
     "build:skills": "node scripts/build-skills.mjs",
