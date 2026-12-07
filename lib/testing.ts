@@ -4,6 +4,7 @@
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { createEventBus, type EventBusController } from "@earendil-works/pi-coding-agent";
 
 export interface CapturedRequest {
   method: string;
@@ -64,6 +65,7 @@ type Handler = (event: any, ctx: any) => unknown;
 
 export interface FakePi {
   api: any;
+  events: EventBusController;
   handlers: Map<string, Handler[]>;
   /** Fire an event at every handler registered for it, awaiting each; returns their results. */
   emit(name: string, event: Record<string, unknown>, ctx?: unknown): Promise<unknown[]>;
@@ -71,7 +73,9 @@ export interface FakePi {
 
 export function fakePi(): FakePi {
   const handlers = new Map<string, Handler[]>();
+  const events = createEventBus();
   const api = {
+    events,
     on(name: string, h: Handler) {
       const list = handlers.get(name) ?? [];
       list.push(h);
@@ -80,6 +84,7 @@ export function fakePi(): FakePi {
   };
   return {
     api,
+    events,
     handlers,
     async emit(name, event, ctx = fakeCtx()) {
       const out: unknown[] = [];

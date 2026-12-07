@@ -1,6 +1,6 @@
 # telemetry-logs
 
-Streams pi lifecycle events (session, run, turn, LLM response, tool execution, provider status, compaction) as JSON lines to VictoriaLogs.
+Streams pi lifecycle events (session, run, turn, LLM response, tool execution, provider status, compaction) as JSON lines to VictoriaLogs, including facts other extensions publish on `pi.events` channel `factory:telemetry`.
 
 Batched (1s or 100 records), bounded queue (10k, overflow counted), fire-and-forget, never throws into pi. No prompts, arguments or outputs unless `FACTORY_TELEMETRY_CONTENT=1`.
 
