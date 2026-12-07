@@ -4,9 +4,12 @@
  * Endpoint: FACTORY_GATEWAY_URL (default http://localhost:4141).
  */
 import type { ExtensionAPI, ProviderModelConfig } from "@earendil-works/pi-coding-agent";
-import { buildModels, parseCapabilities, parseCatalog, parseResponsesEfforts } from "./models.ts";
+import { buildModels, isUnpriced, parseCapabilities, parseCatalog, parseResponsesEfforts } from "./models.ts";
 
 export const PROVIDER = "maximal";
+
+/** Ids already reported as unpriced, so /model refresh does not repeat the warning. */
+const warned = new Set<string>();
 
 export function gatewayUrl(env: NodeJS.ProcessEnv = process.env): string {
 	return (env.FACTORY_GATEWAY_URL || "http://localhost:4141").replace(/\/+$/, "");
@@ -41,7 +44,13 @@ export async function discover(base: string, signal?: AbortSignal): Promise<Prov
 			signal,
 		),
 	]);
-	return buildModels(base, parseCatalog(catalog), parseCapabilities(caps), parseResponsesEfforts(responses));
+	const models = buildModels(base, parseCatalog(catalog), parseCapabilities(caps), parseResponsesEfforts(responses));
+	const unpriced = models.filter((m) => isUnpriced(m.cost) && !warned.has(m.id)).map((m) => m.id);
+	for (const id of unpriced) warned.add(id);
+	if (unpriced.length > 0) {
+		console.error(`[gateway-maximal] no price in pi's model registry, cost reports $0 for: ${unpriced.join(", ")}`);
+	}
+	return models;
 }
 
 export default async function (pi: ExtensionAPI) {

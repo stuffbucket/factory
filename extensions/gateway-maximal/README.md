@@ -11,6 +11,9 @@ Registers the Maximal model gateway as pi provider **`maximal`**.
   reasoning efforts). If either fails, discovery continues with defaults and logs what was lost.
 - Wire API per model: `/responses` models use `openai-responses`; Anthropic models use
   `anthropic-messages`; the rest use `openai-completions` with `max_tokens`.
+- Prices come from pi's built-in model registry (the first-party provider, then `github-copilot`;
+  a trailing `-YYYYMMDD` is stripped). A model with no registry price reports $0 and is named once
+  on stderr at discovery.
 - If the gateway is down at startup the provider still registers with no models.
 
 `models.ts` holds the pure catalog mapping; `index.ts` does the fetching and registration.
