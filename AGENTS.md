@@ -8,6 +8,7 @@
 4. **No "poteto" in shipped names.** The role is called **lead** (`lead-mode`, `lead-agent`).
 5. **Evidence with every change.** Each PR has an Evidence section: commands run and their real output (tests, smoke runs, screenshots, queries). Claims without output don't count.
 6. **Small PRs.** One concern per PR. The risk policy in `docs/risk-policy.md` decides whether a human must review; everything else merges when CI is green.
+7. **Draft until ready.** Open a needs-human PR as a draft. Run `gh pr ready` only when CI is green, it merges cleanly into main, it isn't stacked on another open PR, and nothing more will be pushed to it. If any of that stops being true, run `gh pr ready --undo` before working on it again.
 
 ## Worktrees: one per task
 
