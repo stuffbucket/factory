@@ -25,10 +25,10 @@ Both extensions are fire-and-forget: they never throw into pi, never block a tur
 | `FACTORY_METRICS_INTERVAL_MS` | `10000` | metrics push interval |
 | `FACTORY_ID` | `adhoc` | which factory |
 | `FACTORY_AGENT_ID` | `pi-<pid>-<random>` | this agent |
-| `FACTORY_PARENT_AGENT_ID` | unset | the agent that spawned this one |
+| `FACTORY_PARENT_AGENT_ID` | unset | the agent that spawned this one. `extensions/agent-lineage` sets it for pi subagent children |
 | `FACTORY_RUN` | set by `bin/factory` | which run. `factory-worker.sh` sets the worker's run id. Otherwise `bin/factory` sets `<cwd basename>-<UTC yyyymmddThhmmssZ>`. Subagents inherit it |
 
-A spawner links a child agent to itself by passing `childAgentEnv()` from `lib/identity.ts` (sets `FACTORY_PARENT_AGENT_ID`, and `FACTORY_ID` unless it is `adhoc`).
+`extensions/agent-lineage` links pi subagents automatically. At load it snapshots this process's identity, sets `FACTORY_PARENT_AGENT_ID` to its `agent_id` in the environment children inherit, and removes `FACTORY_AGENT_ID` so each child generates its own id. Other spawners link a child by passing `childAgentEnv()` from `lib/identity.ts` (sets `FACTORY_PARENT_AGENT_ID`, and `FACTORY_ID` unless it is `adhoc`).
 
 ## Label schema (`lib/identity.ts`)
 
