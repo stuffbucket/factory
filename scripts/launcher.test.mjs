@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -127,6 +127,25 @@ describe("launcher", () => {
 		assert.deepEqual(settings, { defaultProvider: "maximal", defaultModel: DEFAULT_MODEL, packages: [ROOT] });
 		assert.ok(lstatSync(join(dir, "agents")).isSymbolicLink());
 		assert.equal(readlinkSync(join(dir, "agents")), join(ROOT, "agents"));
+	});
+
+	test("#76: launches from two checkouts get separate agent dirs and leave each other's package and agents alone", () => {
+		const env = { FACTORY_HOME: join(tmp, "home-76") };
+		const other = join(tmp, "checkout-b");
+		mkdirSync(join(other, "agents"), { recursive: true });
+		writeFileSync(join(other, "package.json"), JSON.stringify({ name: "@stuffbucket/factory" }));
+		ensureAgentDir(env, ROOT);
+		const ours = agentDir(env, ROOT);
+		const before = readFileSync(join(ours, "settings.json"), "utf8");
+		ensureAgentDir(env, other);
+		assert.notEqual(agentDir(env, other), ours);
+		assert.equal(readFileSync(join(ours, "settings.json"), "utf8"), before);
+		assert.equal(readlinkSync(join(ours, "agents")), join(ROOT, "agents"));
+		assert.deepEqual(JSON.parse(readFileSync(join(agentDir(env, other), "settings.json"), "utf8")).packages, [other]);
+	});
+
+	test("#76: no project settings declare the package, so the agent dir is the only place pi finds it", () => {
+		assert.equal(existsSync(join(ROOT, ".pi", "settings.json")), false);
 	});
 
 	test("ensureAgentDir warns rather than replacing a real agents directory", () => {
