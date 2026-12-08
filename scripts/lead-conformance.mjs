@@ -147,15 +147,21 @@ export function bashEvents(command, output, ok) {
   const events = [];
   let committed = false;
   let dir = ".";
+  // Plain `NAME=value` segments, so `L=/r/skills; cat $L/how/SKILL.md` resolves. Anything else leaves the name unknown.
+  const vars = new Map();
+  const expand = (s) => s.replace(/\$(?:(\w+)|\{(\w+)\})/g, (all, a, b) => vars.get(a ?? b) ?? all);
   for (const seg of segments(command)) {
     const words = seg.blank.replace(ENV_PREFIX, "");
+    const asg = /^(\w+)=(?:"([^"$`\s]*)"|'([^'$`\s]*)'|([^"'$`\s]*))$/.exec(seg.raw);
+    if (asg) vars.set(asg[1], asg[2] ?? asg[3] ?? asg[4]);
+    else if (/^\w+=/.test(seg.raw)) vars.delete(seg.raw.split("=")[0]);
     const cd = /^cd(?:\s+(.+))?$/.exec(words);
-    if (cd) dir = cdTarget(dir, cd[1]);
+    if (cd) dir = cdTarget(dir, cd[1] && expand(cd[1]));
     const m = /^git((?:\s+-[Cc]\s+\S+)*)\s+([\w-]+)/.exec(words);
     const git = m?.[2];
     const gh = /^gh\s+pr\s+([\w-]+)/.exec(words)?.[1];
     let cwd = dir;
-    for (const c of m?.[1].matchAll(/-C\s+(\S+)/g) ?? []) cwd = cdTarget(cwd, c[1]);
+    for (const c of m?.[1].matchAll(/-C\s+(\S+)/g) ?? []) cwd = cdTarget(cwd, expand(c[1]));
     if (git === "commit") {
       events.push({ kind: "commit", dir: cwd, ok });
       committed = true;
@@ -170,7 +176,7 @@ export function bashEvents(command, output, ok) {
       events.push({ kind: "mutate", tool: "bash", what: seg.raw, lines: 0, ok });
     } else if (READER.test(words)) {
       for (const tok of seg.raw.split(/\s+/)) {
-        const path = tok.replace(/^["']|["']$/g, "");
+        const path = expand(tok).replace(/^["']|["']$/g, "");
         // After a `cd` to an unknowable dir a relative path is read as written, as before dirs were tracked.
         events.push(...loadEvent(dir === undefined || dir === "." || path.startsWith("/") ? path : posix.join(dir, path), output, ok, "shell"));
       }

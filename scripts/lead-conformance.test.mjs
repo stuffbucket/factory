@@ -217,6 +217,17 @@ test("bash: a cd before a reader resolves the path against it (#45)", () => {
   assert.deepEqual(skillNames("cd /x && cd /r/skills && cat how/SKILL.md"), ["how"]);
 });
 
+test("bash: a plain NAME=value assignment is expanded in later segments", () => {
+  assert.deepEqual(skillNames("L=/r/skills; cat $L/how/SKILL.md; cat ${L}/architect/SKILL.md | head -80"), ["how", "architect"]);
+  const play = shell("cd /x && pnpm install 2>&1 | tail -3; L=/r/skills; cat $L/lead-mode/playbooks/feature.md").filter((e) => e.kind === "playbook");
+  assert.deepEqual(play.map((e) => e.file), ["feature.md"]);
+  assert.deepEqual(skillNames('L="/r/skills"; cat $L/how/SKILL.md'), ["how"]);
+  assert.deepEqual(skillNames("L=$(pwd); cat $L/how/SKILL.md"), []);
+  assert.deepEqual(skillNames("L=/r/skills; L=$(pwd); cat $L/how/SKILL.md"), []);
+  assert.deepEqual(skillNames("cat $L/how/SKILL.md"), []);
+  assert.equal(shell("W=/w; cd $W && git commit -m x").find((e) => e.kind === "commit")?.dir, "/w");
+});
+
 test("bash: commit, push and pr-create carry the dir they run in", () => {
   const dir = (command) => shell(command).find((e) => e.kind === "commit" || e.kind === "push" || e.kind === "pr-create")?.dir;
   assert.equal(dir("cd a && git -C b commit -m x"), "a/b");
