@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 # Run one factory worker: a headless pi (via bin/factory) that claims factory:ready
 # issues through swarm-claim and works them the pstack way, one PR per issue.
-#   scripts/factory-worker.sh <factory-id> [max-issues]      # foreground
-#   scripts/hc run --bg --name <factory-id> --label factory=1 -- scripts/factory-worker.sh <factory-id>
+#   scripts/factory-worker.sh <factory-id> [max-issues]      # starts in the factory hc core, prints where, exits
+#   FACTORY_NO_HC=1 scripts/factory-worker.sh <factory-id>   # foreground, right here (tests, CI, debugging)
+# Outside a terminal of the factory core it relaunches itself there (scripts/worker-launch.mjs). That
+# needs FACTORY_GH_USER, because a bare GH_TOKEN would show in the core's argv.
 # Run it from a checkout whose origin is the shared repo; issue work happens in worktrees.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 id="${1:?usage: factory-worker.sh <factory-id> [max-issues]}"; max="${2:-1}"
 [[ "$id" =~ ^[a-z0-9_-]{1,32}$ ]] || { echo "error: factory id must match [a-z0-9_-]{1,32}" >&2; exit 2; }
+# Every run lives in the factory hc core, so herdr.app and `scripts/hc ls` show it (docs/herdr.md).
+# Anywhere else, start this same command there and leave. FACTORY_NO_HC=1 runs here; the relaunch sets it.
+if [ "${FACTORY_NO_HC:-}" != 1 ] && ! { [ -n "${HC_TERMINAL_ID:-}" ] && [ "${HC_SESSION:-}" = "${FACTORY_HC_SESSION:-factory}" ]; }; then
+  exec node "$ROOT/scripts/worker-launch.mjs" "$ROOT/scripts/factory-worker.sh" "$@"
+fi
 export FACTORY_ID="$id" FACTORY_AGENT_ID="$id-lead-$$"
 # GitHub identity for gh and lease pushes, resolved here so it never appears in argv.
 if [ -z "${GH_TOKEN:-}" ] && [ -n "${FACTORY_GH_USER:-}" ]; then
