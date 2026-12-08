@@ -54,8 +54,17 @@ export FACTORY_RUN="$run"
 export FACTORY_RUN_DIR="${FACTORY_HOME:-$HOME/.local/state/factory}/runs/$id/$run"
 mkdir -p "$FACTORY_RUN_DIR"
 echo "factory-worker: $id run $run, transcript in $FACTORY_RUN_DIR" >&2
+# Print mode shows only the final answer, so follow the run here: the lead and its subagents each append
+# a line per event to progress.log (extensions/progress-log).
+progress="$FACTORY_RUN_DIR/progress.log"
+: >>"$progress"
+tail -n +1 -F "$progress" >&2 &
+follower=$!
+trap 'kill "$follower" 2>/dev/null || true' EXIT
 rc=0
 "$ROOT/bin/factory" --session-dir "$FACTORY_RUN_DIR" --name "$id/$run" -p "$prompt" </dev/null || rc=$?
+sleep 1 # let the follower print the last lines
+kill "$follower" 2>/dev/null || true
 node "$ROOT/scripts/lead-conformance.mjs" --push "$FACTORY_RUN_DIR" >"$FACTORY_RUN_DIR/conformance.json" \
   || echo "factory-worker: lead-conformance could not grade $FACTORY_RUN_DIR" >&2
 exit "$rc"
