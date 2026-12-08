@@ -155,6 +155,7 @@ test("parse: failed calls still emit events, a failed read is not a load, swarm 
   ]);
 });
 
+const SCRATCH_COMMIT = 'cd /private/tmp/factory-scratch-lead2/repo && printf \'# Scratch repo for throwaway experiments.\\n\' > README.md && git add README.md && (git commit -m "docs: add README describing scratch repo" 2>&1 || echo "COMMIT_FAILED")';
 const kindsOf = (command, out = "") => bashEvents(command, out, true).map((e) => e.kind);
 const segmentCases = [
   ["quoted text is not a command", 'git commit -m "then gh pr create && git push"', ["commit"]],
@@ -167,6 +168,12 @@ const segmentCases = [
   ["append is", "echo hi >> out.txt", ["mutate"]],
   ["&& keeps commit, push, checks in order", "git commit -m x && git push && gh pr checks 7", ["commit", "push", "pr-checks"]],
   ["pipe and semicolon split", "git push; gh pr checks 7 | tee log", ["push", "pr-checks", "mutate"]],
+  ["a subshell does not hide a commit", SCRATCH_COMMIT, ["mutate", "mutate", "commit"]],
+  ["a brace group", "{ git commit -m x; }", ["commit"]],
+  ["a command substitution", "echo $(git push)", ["push"]],
+  ["reserved words", "if true; then git commit -m x; fi", ["commit"]],
+  ["negation", "! git push", ["push"]],
+  ["an escaped paren is not a split", "echo \\( git push \\)", []],
   ["env prefix is ignored", "GIT_TERMINAL_PROMPT=0 git push", ["push"]],
   ["env prefix with a command substitution", "GH_HOST=$(hostname -s) gh pr create --fill", ["pr-create"]],
   ["git -C", "git -C /work/factory commit -m x", ["commit"]],
@@ -314,6 +321,11 @@ test("R2 helpers: steps, anchors and checklist items", () => {
   assert.equal(items.find((i) => i.n === 4).text.includes("Commit liberally."), true);
   assert.deepEqual(coveredSteps(steps, REAL_CHECKLIST), { covered: [1, 2, 3, 4, 5, 6, 7, 8], missing: [] });
   assert.deepEqual(coveredSteps(steps, withoutStep2(REAL_CHECKLIST)).missing.map((s) => s.n), [2]);
+});
+
+test("R3 counts a README redirect through a subshell commit's stat line", () => {
+  const out = "[main 8ab2ecb] docs: add README describing scratch repo\n 1 file changed, 1 insertion(+)\n create mode 100644 README.md\n";
+  assert.deepEqual(changeSize({ events: bashEvents(SCRATCH_COMMIT, out, true) }), { files: 1, lines: 1 });
 });
 
 test("R3 size is the max of commit stats and edits, files by the largest stat", () => {
