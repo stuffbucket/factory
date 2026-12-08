@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { fakeCtx, fakePi } from "../../lib/testing.ts";
+import { RULES } from "../../scripts/lead-conformance.mjs";
 import { leadGate } from "./index.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -125,6 +126,16 @@ test("gh pr create is blocked without unslop, then passes after a blocked attemp
   const blocked: Step = ["call", "bash", PR, first.reason, true];
   assert.ok((await g.call([blocked], "bash", PR))?.block);
   assert.equal(await g.call([blocked, readUnslop], "bash", PR), undefined);
+});
+
+test("a rule other than R2 and R5 gets no playbook advice", async () => {
+  RULES.unshift({ id: "R9", name: "fake", description: "", quote: "", due: (e: { kind: string }) => e.kind === "mutate", check: () => ({ result: "fail", reason: "always" }) });
+  try {
+    const r = await setup().call([readPlaybook], "edit", EDIT);
+    assert.equal(r?.reason, "lead-gate: R9 fake: always.");
+  } finally {
+    RULES.shift();
+  }
 });
 
 test("a throwing session manager allows the call and logs the error", async () => {

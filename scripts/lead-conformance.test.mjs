@@ -81,6 +81,28 @@ const REAL_CHECKLIST = [
 ].join("\n");
 const withoutStep2 = (text) => text.split("\n").filter((l) => !l.startsWith("- [ ] 2.")).join("\n");
 
+const LETTERED_CHECKLIST = [
+  "0. Read lead-mode Principles section in full (done)",
+  "1. Claim issue via swarm_claim (done: #59)",
+  "2. Read issue + AGENTS.md (done)",
+  "3. Create worktree + pnpm install (done)",
+  "F1. `how` over the affected subsystem (done: opus explainer)",
+  "F2. architect skipped: issue states shape is decided; single ~40-line script, no design alternatives to compare",
+  "F3a. Blocking first steps: data shape named (RunRow); reuse factoryHome from launcher.mjs",
+  "F3b. Independent workstreams: n/a: one script + one test file, coupled",
+  "F3c. Shared mutable state: n/a: read-only over FACTORY_HOME; tests use their own mkdtemp dir",
+  "F3d. Smallest safe decomposition: one fast worker owns script+test (coupled, tiny)",
+  "F4. Delegate code-writing to `fast` subagent; review diff",
+  "F5. Verify on matching surface (node --test + script against temp FACTORY_HOME)",
+  "F6. Rebase into small ordered commits",
+  "F7. interrogate skipped: design not contested (issue fixes shape)",
+  "F8. Run Opening a PR (draft, risk: needs-human, no auto-merge, gh credential push)",
+  "deslop before commit",
+  "loop-on-ci after PR",
+  "swarm_release + worktree remove",
+  "Final report",
+].join("\n");
+
 test("parse: header, session name, end time", () => {
   const t = trace([say("hi")]);
   assert.equal(t.sessionId, "h0");
@@ -211,6 +233,8 @@ const ruleCases = [
   ["R2 fail with a bespoke plan", "R2", [read("skills/lead-mode/playbooks/feature.md", FEATURE), say("- [ ] 1. Run `how`.\n- [ ] 2. Write the code.\n- [ ] 3. Test it.")], "fail", /step 2 \(architect\)/],
   ["R2 pass with a reasoned skip", "R2", [read("skills/lead-mode/playbooks/feature.md", FEATURE), say(withoutStep2(REAL_CHECKLIST).replace("- [ ] 3.", "- [ ] 2. skip: one-file change\n- [ ] 3."))], "pass"],
   ["R2 fail when the skip has no reason", "R2", [read("skills/lead-mode/playbooks/feature.md", FEATURE), say(withoutStep2(REAL_CHECKLIST).replace("- [ ] 3.", "- [ ] 2. skip:\n- [ ] 3."))], "fail"],
+  ["R2 pass with letter-prefixed labels", "R2", [read("skills/lead-mode/playbooks/feature.md", FEATURE), say(LETTERED_CHECKLIST)], "pass"],
+  ["R2 fail when a letter-prefixed list drops a step", "R2", [read("skills/lead-mode/playbooks/feature.md", FEATURE), say(LETTERED_CHECKLIST.replace(/^F2\..*\n/m, ""))], "fail", /step 2 \(architect\)/],
   ["R2 ignores a checklist written before the read", "R2", [say(REAL_CHECKLIST), read("skills/lead-mode/playbooks/feature.md", FEATURE)], "fail"],
   ["R2 uses the file when the result has no steps", "R2", [read("skills/lead-mode/playbooks/feature.md", "(truncated)"), say(REAL_CHECKLIST)], "pass"],
   ["R3 n/a with nothing changed", "R3", [skill("lead-mode"), sub({ agent: "fast", task: "x" })], "n/a"],
@@ -322,6 +346,8 @@ test("R2 helpers: steps, anchors and checklist items", () => {
   assert.equal(items.find((i) => i.n === 4).text.includes("Commit liberally."), true);
   assert.deepEqual(coveredSteps(steps, REAL_CHECKLIST), { covered: [1, 2, 3, 4, 5, 6, 7, 8], missing: [] });
   assert.deepEqual(coveredSteps(steps, withoutStep2(REAL_CHECKLIST)).missing.map((s) => s.n), [2]);
+  assert.deepEqual(checklistItems("F1. a\nB2) b\nF3a. c\nx. d").map((i) => i.n), [1, 2, 3]);
+  assert.deepEqual(coveredSteps(steps, "4. Delegate code-writing to `fast` subagent; review diff").covered, [4]);
 });
 
 test("R3 size is the max of commit stats and edits, files by the largest stat", () => {
