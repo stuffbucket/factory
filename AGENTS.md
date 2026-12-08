@@ -31,7 +31,7 @@ Use `gh` instead of `git` for any operation that needs credentials.
 
 - Clone, check out and talk to GitHub with `gh repo clone`, `gh pr checkout`, and `gh pr`, `gh issue` or `gh api` for PRs, issues, labels and refs.
 - If you must use git transport (push, fetch), have gh supply the credentials for that one command: `git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push ...`. The empty helper clears the keychain and per-account helpers first.
-- Pick the account with `GH_TOKEN`. gh may be logged in to more than one account. `scripts/factory-worker.sh` sets it from `FACTORY_GH_USER`. Don't hard-code a username.
+- Pick the account with `GH_TOKEN`. gh may be logged in to more than one account. `scripts/factory-worker.sh` sets it from `FACTORY_GH_USER`, or from the checkout's default gh account. Don't hard-code a username.
 - Never run `gh auth setup-git` or `gh auth switch`, and never change git config, global or repo.
 
 ## Commands

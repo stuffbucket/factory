@@ -43,9 +43,10 @@ OSC 7501 round trip through `extensions/herdr-status`.
   `FACTORY_HC_SESSION=default scripts/hc …` (any other name gives another isolated core).
 - `scripts/factory-spawn.sh <role> <n> [pi args]` starts `factory-<role>-<i>` terminals with labels
   `factory=1 role=<role> n=<i>`; `scripts/hc ls`, `hc events --label factory=1`, `hc wait` coordinate them.
-- `scripts/factory-worker.sh <id> [max]` run from anywhere but a terminal of the `factory` core starts the same
-  command there and exits, printing the address. It opens a tab in the `factory` space when herdr.app shows one,
-  else runs `scripts/hc run --bg --no-parent` with labels `factory=1 factory_id=<id>`. A core terminal gets the
+- `scripts/factory-worker.sh <id> [max]` runs the worker on the git checkout you start it from, which need not be
+  this repo. Run from anywhere but a terminal of the `factory` core, it starts the same command in the core with that
+  checkout as the terminal's cwd and exits, printing the address. It opens a tab in the `factory` space when herdr.app
+  shows one, else runs `scripts/hc run --bg --no-parent` with labels `factory=1 factory_id=<id>`. A core terminal gets the
   core's env, not yours, so the env travels in argv (the list is `FORWARD` in `scripts/worker-launch.mjs`). `GH_TOKEN`
   never does, because argv is readable with `hc get`. Set `FACTORY_GH_USER` and the worker resolves the token inside
-  the core. `FACTORY_NO_HC=1` runs it in place (tests, CI).
+  the core. Without it, the worker uses the checkout's default gh account. `FACTORY_NO_HC=1` runs it in place (tests, CI).
