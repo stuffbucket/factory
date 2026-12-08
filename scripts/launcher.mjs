@@ -99,7 +99,7 @@ export function buildLaunch(args, env = process.env, pi = findPi(), now = new Da
 export async function main(argv) {
 	if (argv[0] === "doctor") {
 		const { doctor } = await import("./doctor.mjs");
-		process.exit(await doctor());
+		process.exit(await doctor(argv.slice(1)));
 	}
 	for (const warning of ensureAgentDir()) console.error(`factory: warning: ${warning}`);
 	const launch = buildLaunch(argv);

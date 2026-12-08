@@ -1,7 +1,8 @@
 /** `factory doctor`: can factory start here? Failures exit 1; optional services only warn. */
+import { spawn } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
-import { agentDir, DEFAULT_MODEL, factoryHome, findPi, ROOT } from "./launcher.mjs";
+import { agentDir, buildLaunch, DEFAULT_MODEL, ensureAgentDir, factoryHome, findPi, ROOT } from "./launcher.mjs";
 
 export function versionAtLeast(version, min) {
 	const a = version.replace(/^v/, "").split(".").map(Number);
@@ -58,8 +59,60 @@ export async function runChecks(env = process.env) {
 	return checks;
 }
 
-export async function doctor(env = process.env) {
+export async function doctor(args = [], env = process.env) {
+	if (args.includes("--context")) return doctorContext(env, { json: args.includes("--json") });
 	const checks = await runChecks(env);
 	for (const c of checks) console.log(`${c.status.padEnd(4)}  ${c.name.padEnd(15)}  ${c.detail}`);
 	return checks.some((c) => c.status === "fail") ? 1 : 0;
+}
+
+/** The headless child must never become this factory's lead or presence announcer: it would adopt its leases and delete its presence record on exit. */
+export function contextEnv(env) {
+	const out = { ...env };
+	const id = env.FACTORY_ID?.trim();
+	if (id) out.FACTORY_LEAD = out.FACTORY_SWARM_PRESENCE = `${id}@doctor`;
+	return out;
+}
+
+/** The report in pi's `--mode json` output: the `details` of the factory-context message_end. */
+export function reportFromJsonLines(stdout) {
+	for (const line of stdout.split("\n")) {
+		let event;
+		try {
+			event = JSON.parse(line);
+		} catch {
+			continue;
+		}
+		if (event?.type === "message_end" && event.message?.customType === "factory-context" && event.message.details?.report?.schema === 1) {
+			return event.message.details;
+		}
+	}
+	return undefined;
+}
+
+/** `factory doctor --context`: ask a headless pi, run with no session, for its factory context. No model request is made. */
+export async function doctorContext(env = process.env, { json = false, pi = findPi(), timeoutMs = 60_000 } = {}) {
+	ensureAgentDir(env);
+	const launch = buildLaunch(["--mode", "json", "--no-session", "-p", "/factory-context --json --probe"], contextEnv(env), pi);
+	// stdin is ignored: piped stdin would be prepended to the message.
+	const child = spawn(launch.command, launch.args, { stdio: ["ignore", "pipe", "pipe"], env: launch.env, cwd: process.cwd() });
+	let stdout = "";
+	let stderr = "";
+	child.stdout.on("data", (c) => (stdout += c));
+	child.stderr.on("data", (c) => (stderr += c));
+	const timer = setTimeout(() => child.kill(), timeoutMs);
+	const code = await new Promise((resolve) => {
+		child.on("error", () => resolve(null));
+		child.on("close", resolve);
+	});
+	clearTimeout(timer);
+
+	const details = reportFromJsonLines(stdout);
+	if (details) {
+		console.log(json ? JSON.stringify(details.report, null, 2) : details.text);
+		return 0;
+	}
+	console.log(`fail  context  no factory-context report from pi (exit ${code})`);
+	for (const line of stderr.trim().split("\n").slice(-10)) if (line) console.log(line);
+	return 1;
 }

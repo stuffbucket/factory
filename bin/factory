@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// factory: stock pi with the factory package. `factory doctor` checks the environment.
+// factory: stock pi with the factory package. `factory doctor` checks the environment; `factory doctor --context` reports the effective factory context.
 import { main } from "../scripts/launcher.mjs";
 
 await main(process.argv.slice(2));
