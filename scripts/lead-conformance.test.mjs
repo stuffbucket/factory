@@ -49,6 +49,10 @@ const edit = (path, newText = "x") => ["call", "edit", { path, edits: [{ oldText
 const sub = (args) => ["call", "subagent", args, "done"];
 const BLOCKED_PR = ["call", "bash", { command: "gh pr create --title t" }, 'a pull request for branch "x" already exists', { isError: true }];
 const BLOCKED_COMMIT = ["call", "bash", { command: "git commit -m x" }, "pre-commit hook rejected the commit", { isError: true }];
+// Exits 8 only because the trailing `gh pr checks` sees a pending check; the commit, push and PR all went through.
+const PENDING = "check\tpending\t0\texample/factory/actions/runs/1\t\n\nCommand exited with code 8";
+const SHIP_THEN_PENDING = ["call", "bash", { command: 'git commit -qm x && git push -q && gh pr create --title t --body "b" && gh pr checks 9' }, `example/factory/pull/9\n${PENDING}`, { isError: true }];
+const QUIET_SHIP_THEN_PENDING = ["call", "bash", { command: "git commit -qm x && git push -q && gh pr checks 9" }, PENDING, { isError: true }];
 const STAT = (files, ins, del = 0) => `[b 1a2b3c4] msg\n ${files} file${files > 1 ? "s" : ""} changed, ${ins} insertions(+), ${del} deletions(-)\n`;
 const commit = (out = STAT(3, 52, 4)) => sh('git add -A && git commit -m "feat: x"', out);
 const verdict = (id, steps, over = {}) => {
@@ -231,6 +235,16 @@ test("bash: pr-create takes the PR number from the output and the body from the 
   assert.match(e.body, /Kept `a\.ts` small\./);
 });
 
+test("bash: a failing trailing gh pr checks does not fail the commit, push and PR before it", () => {
+  const [, , { command }, out] = SHIP_THEN_PENDING;
+  const ok = (cmd, o) => bashEvents(cmd, o, false).map((e) => `${e.kind}:${e.ok}`);
+  assert.deepEqual(ok(command, out), ["commit:true", "push:true", "pr-create:true", "pr-checks:false"]);
+  assert.deepEqual(ok(QUIET_SHIP_THEN_PENDING[2].command, QUIET_SHIP_THEN_PENDING[3]), ["commit:true", "push:true", "pr-checks:false"]);
+  assert.deepEqual(ok(command, "lead-gate: blocked"), ["commit:false", "push:false", "pr-create:false", "pr-checks:false"]);
+  const missingBody = "remote:      example/factory/pull/new/b        \nremote: \nopen /tmp/body.md: no such file or directory\n\nCommand exited with code 1";
+  assert.deepEqual(ok("git push -q -u origin b 2>&1 | tail -2; gh pr create --body-file /tmp/body.md", missingBody), ["push:true", "pr-create:false"]);
+});
+
 test("bash: stat lines are read from commit output only", () => {
   assert.deepEqual(bashEvents("git commit -m x", STAT(3, 52, 4), true).at(-1), { kind: "stat", files: 3, lines: 56 });
   assert.deepEqual(bashEvents("git diff --stat", STAT(3, 52, 4), true), []);
@@ -270,6 +284,10 @@ const ruleCases = [
   ["R3 a failed commit is not a commit", "R3", [["call", "bash", { command: "git commit -m x" }, "hook rejected", { isError: true }]], "n/a"],
   ["R3 a blocked commit, then how, then the commit passes", "R3", [BLOCKED_COMMIT, skill("how"), skill("architect"), commit()], "pass"],
   ["R3 a blocked commit is not a ship, so how after it still counts", "R3", [BLOCKED_COMMIT, skill("how")], "pass", undefined, { prSize: { files: 1, lines: 25 } }],
+  ["R3 fail when how is read after a ship whose trailing checks failed", "R3", [SHIP_THEN_PENDING, skill("how"), skill("architect")], "fail", /how and architect not loaded/, { prSize: { files: 3, lines: 80 } }],
+  ["R4 fail when deslop is read after a quiet commit whose trailing checks failed", "R4", [QUIET_SHIP_THEN_PENDING, skill("deslop")], "fail"],
+  ["R5 fail when unslop is read after a PR whose trailing checks failed", "R5", [SHIP_THEN_PENDING, skill("unslop")], "fail"],
+  ["R6 pass when the PR's own call ends in a failing checks", "R6", [SHIP_THEN_PENDING], "pass"],
   ["R3 counts the lead's own edits", "R3", [edit("a.ts"), edit("b.ts")], "fail", /2 files/],
   ["R4 pass", "R4", [skill("deslop"), commit()], "pass"],
   ["R4 fail", "R4", [commit()], "fail"],
@@ -285,6 +303,7 @@ const ruleCases = [
   ["R6 fail, never checked", "R6", [sh("gh pr create", "pull/7")], "fail", /never checked/],
   ["R6 fail, a push follows the last checks", "R6", [sh("gh pr create", "pull/7"), sh("gh pr checks 7"), sh("git push")], "fail", /push came after/],
   ["R6 pass again after checking post-push", "R6", [sh("gh pr create", "pull/7"), sh("gh pr checks 7"), sh("git push"), sh("gh pr checks 7")], "pass"],
+  ["R6 pass when the push after the last checks was rejected", "R6", [sh("gh pr create", "pull/7"), sh("gh pr checks 7"), ["call", "bash", { command: "git push" }, " ! [rejected]        b -> b (fetch first)\nerror: failed to push some refs", { isError: true }]], "pass"],
   ["R6 a failing checks call still counts", "R6", [sh("gh pr create", "pull/7"), ["call", "bash", { command: "gh pr checks 7" }, "1 failing", { isError: true }]], "pass"],
   ["R6 ci-watcher counts", "R6", [sh("gh pr create", "pull/7"), sub({ agent: "ci-watcher", task: "watch" })], "pass"],
   ["R6 n/a", "R6", [say("no pr")], "n/a"],

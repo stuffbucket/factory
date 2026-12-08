@@ -22,7 +22,7 @@ export const NONTRIVIAL_LINES = 20;
 export const CROSS_LINES = 50;
 
 /**
- * Every event carries `ok` (the call did not error); only skill and playbook events require it.
+ * Every event carries `ok`: the call did not error, or its output proves this or a later segment went through (see PROOF).
  * @typedef {(
  *   | { kind: "skill", name: string, via: "read" | "shell" | "expand", ok: boolean }
  *   | { kind: "playbook", file: string, text: string, ok: boolean }
@@ -133,6 +133,14 @@ const GH_MUTATING = new Set(["merge", "edit", "comment", "close", "ready", "revi
 // A file redirect. `2>&1`, `&>` and anything to /dev/null are not mutations.
 const REDIRECT = /(?<![&>\d])\d?>>?(?![&>])\s*([^\s|;&<>]+)/g;
 
+// Output that proves a segment of this kind went through. `gh pr checks` rows prove only that it ran.
+const PROOF = {
+  commit: /^\[[^\]\n]+ [0-9a-f]{7,}\] |^ \d+ files? changed/m,
+  push: /^ [ *+-] (?:\[new branch\]|[0-9a-f]{7,}\.\.\.?[0-9a-f]{7,}) +\S+ -> |^remote: .*\/pull\/new\//m,
+  "pr-create": /\/pull\/\d+/,
+  "pr-checks": /^[^\t\n]+\t(?:pass|fail|pending|skipping|cancel)\t|^no checks reported/m,
+};
+
 /** One event per command segment, in order, so `git commit && git push && gh pr checks` keeps its sequence. */
 export function bashEvents(command, output, ok) {
   const events = [];
@@ -169,6 +177,13 @@ export function bashEvents(command, output, ok) {
         events.push(...loadEvent(dir === undefined || dir === "." || path.startsWith("/") ? path : posix.join(dir, path), output, ok, "shell"));
       }
     }
+  }
+  // A failed call stopped at one segment. Output that proves a later segment ran proves every earlier one succeeded.
+  if (!ok) {
+    const last = events.findLastIndex((e) => PROOF[e.kind]?.test(output));
+    events.forEach((e, i) => {
+      if (i < last || (i === last && e.kind !== "pr-checks")) e.ok = true;
+    });
   }
   if (committed) {
     for (const m of output.matchAll(/(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?/g)) {
@@ -430,7 +445,7 @@ export const RULES = [
     check(t) {
       const created = at(t, isPrOpened);
       if (created === Infinity) return na("no PR was opened");
-      const bound = Math.max(created, t.events.findLastIndex((e) => e.kind === "push"));
+      const bound = Math.max(created, t.events.findLastIndex((e) => e.kind === "push" && e.ok));
       const last = t.events.findLastIndex(isChecks);
       if (last > bound) return pass("CI was checked after the last push");
       return fail(last < 0 ? "CI was never checked after opening the PR" : "a push came after the last CI check");
