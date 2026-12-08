@@ -77,11 +77,11 @@ export async function doctor(args = [], env = process.env) {
 	return checks.some((c) => c.status === "fail") ? 1 : 0;
 }
 
-/** The headless child must never become this factory's lead or presence announcer: it would adopt its leases and delete its presence record on exit. */
+/** The headless child must never become this factory's lead. A lead adopts the factory's leases and deletes its presence record on exit. */
 export function contextEnv(env) {
 	const out = { ...env };
 	const id = env.FACTORY_ID?.trim();
-	if (id) out.FACTORY_LEAD = out.FACTORY_SWARM_PRESENCE = `${id}@doctor`;
+	if (id) out.FACTORY_LEAD = `${id}@doctor`;
 	return out;
 }
 

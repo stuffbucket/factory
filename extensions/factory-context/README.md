@@ -16,7 +16,7 @@ Command `/factory-context [--json] [--probe]`. `--json` prints the report as JSO
 - `lead-gate`: it registers only event handlers, and pi cannot show whether it armed.
 - `extensions`: pi has no API listing extensions, so only those with commands or tools appear (`complete: false`). Handler-only ones such as runtime-conventions and telemetry-* cannot be seen.
 
-**`--probe`** runs one agent turn and aborts it at `agent_start`, before any model request, to sample the real prompt. It needs an ephemeral session (`--no-session`), so it never writes to a transcript. `factory doctor --context` runs `pi --mode json --no-session -p "/factory-context --json --probe"` with the child marked so it is neither this factory's lead nor its presence announcer.
+**`--probe`** runs one agent turn and aborts it at `agent_start`, before any model request, to sample the real prompt. It needs an ephemeral session (`--no-session`), so it never writes to a transcript. `factory doctor --context` runs `pi --mode json --no-session -p "/factory-context --json --probe"` with the child marked so it is not this factory's lead.
 
 ```sh
 node --test extensions/factory-context/*.test.ts scripts/doctor.test.mjs
