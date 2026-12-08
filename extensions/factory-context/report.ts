@@ -31,7 +31,16 @@ export interface ContextReport {
   /** model undefined means the role inherits the parent's. */
   agents: Fact<{ name: string; model?: string }[]>;
   extensions: { observed: string[]; complete: false };
+  /** Package roots pi loaded extensions from, with the settings scope that named them. */
+  packages: { root: string; scope: string }[];
   gates: { swarmClaim: Fact<SwarmClaimState>; leadGate: { known: false; why: string } };
+}
+
+/** sourceInfo fields copied from pi; origin is "package" or "top-level", scope is "user", "project" or "temporary". */
+export interface Provenance {
+  origin?: string;
+  scope?: string;
+  baseDir?: string;
 }
 
 /** Plain data gathered by index.ts; tests build it by hand. */
@@ -50,9 +59,9 @@ export interface Probe {
   /** sessionManager.buildContextEntries(): the entries that are in the LLM context after compaction. */
   contextEntries: readonly unknown[];
   /** pi.getCommands(); path is sourceInfo.path. */
-  commands: readonly { name: string; source: string; path?: string }[];
+  commands: readonly ({ name: string; source: string; path?: string } & Provenance)[];
   /** pi.getAllTools(); path is sourceInfo.path. */
-  tools: readonly { name: string; path?: string }[];
+  tools: readonly ({ name: string; path?: string } & Provenance)[];
   agents: { name: string; model?: string }[] | Error;
   sighting?: Sighting;
   heldIssues: readonly number[];
@@ -148,6 +157,17 @@ const isLeadDep = (name: string) => name === LEAD_MODE || name === "architect" |
 
 const byValue = <T extends string | number>(a: T, b: T) => (a < b ? -1 : a > b ? 1 : 0);
 
+/** The distinct package roots (with scope) that tools and commands came from; top-level sources and rootless ones are ignored. */
+export function packageRoots(p: Pick<Probe, "commands" | "tools">): { root: string; scope: string }[] {
+  const seen = new Map<string, { root: string; scope: string }>();
+  for (const item of [...p.commands, ...p.tools]) {
+    if (item.origin !== "package" || !item.baseDir) continue;
+    const scope = item.scope ?? "unknown";
+    seen.set(`${scope}\0${item.baseDir}`, { root: item.baseDir, scope });
+  }
+  return [...seen.values()].sort((a, b) => byValue(a.root, b.root) || byValue(a.scope, b.scope));
+}
+
 export function buildReport(p: Probe): ContextReport {
   const swarmClaim = swarmClaimState(p);
   const loaded = new Set(p.skills.map((s) => s.name));
@@ -196,6 +216,7 @@ export function buildReport(p: Probe): ContextReport {
         ? { known: false, why: p.agents.message }
         : { known: true, value: [...p.agents].sort((a, b) => byValue(a.name, b.name)) },
     extensions: { observed: [...observed].sort(byValue), complete: false },
+    packages: packageRoots(p),
     gates: {
       swarmClaim: { known: true, value: swarmClaim },
       leadGate: { known: false, why: "lead-gate registers only event handlers; pi cannot show whether it armed" },
@@ -239,6 +260,7 @@ export function formatText(r: ContextReport): string {
       r.agents.known ? `${r.agents.value.length} roles: ${list(r.agents.value.map((a) => `${a.name}=${a.model ?? "inherit"}`))}` : unknown(r.agents),
     ],
     ["extensions", `${list(r.extensions.observed)} (only those with commands or tools; handler-only extensions and pi built-ins are not listed)`],
+    ["package", r.packages.length ? r.packages.map((k) => `${k.root} (${k.scope})`).join(", ") : "none seen"],
     [
       "gates",
       `swarm-claim: ${g.swarmClaim.known ? g.swarmClaim.value : unknown(g.swarmClaim)}; lead-gate: ${unknown(g.leadGate)}`,

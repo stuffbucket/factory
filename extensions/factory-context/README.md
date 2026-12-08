@@ -13,6 +13,7 @@ Command `/factory-context [--json] [--probe]`. `--json` prints the report as JSO
 **Unknown, and why**
 - `conventions`: the conventions are added to the prompt per run, so nothing is known before one. It is sampled at `agent_start` (the run's effective prompt; pi resets it afterwards) and again live when the command runs mid-run. The sighting is dropped on `session_start`.
 - `issues`: only known when swarm-claim is this process's lead; lease events on `pi.events` are tracked from then on.
+- `package`: the package root and settings scope (`user`, `project`, `temporary`) of each package that supplied a command or tool, which tells you which checkout a session runs. Top-level sources and handler-only packages are not seen.
 - `lead-gate`: it registers only event handlers, and pi cannot show whether it armed.
 - `extensions`: pi has no API listing extensions, so only those with commands or tools appear (`complete: false`). Handler-only ones such as runtime-conventions and telemetry-* cannot be seen.
 
