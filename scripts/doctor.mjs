@@ -81,7 +81,7 @@ export async function doctor(args = [], env = process.env) {
 export function contextEnv(env) {
 	const out = { ...env };
 	const id = env.FACTORY_ID?.trim();
-	if (id) out.FACTORY_LEAD = out.FACTORY_SWARM_PRESENCE = `${id}@doctor`;
+	if (id) out.FACTORY_LEAD = `${id}@doctor`;
 	return out;
 }
 

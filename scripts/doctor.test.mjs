@@ -20,7 +20,7 @@ if (process.env.FAKE_PI_SILENT) { console.error("line1\\nboom"); process.exit(3)
 console.log(JSON.stringify({ type: "session" }));
 console.log("not json");
 console.log(JSON.stringify({ type: "message_end", message: { customType: "other", details: { report: { schema: 1 } } } }));
-const text = \`args=\${args.join("|")} lead=\${process.env.FACTORY_LEAD} presence=\${process.env.FACTORY_SWARM_PRESENCE}\`;
+const text = \`args=\${args.join("|")} lead=\${process.env.FACTORY_LEAD}\`;
 console.log(JSON.stringify({ type: "message_end", message: { customType: "factory-context", details: { report: ${JSON.stringify(report)}, text } } }));
 `,
 );
@@ -40,7 +40,7 @@ describe("doctor --context", () => {
 	test("runs pi headless with no session and the probe command, and prints the text", async () => {
 		const { code, out } = await run({});
 		assert.equal(code, 0);
-		assert.equal(out, "args=--mode|json|--no-session|-p|/factory-context --json --probe lead=undefined presence=undefined");
+		assert.equal(out, "args=--mode|json|--no-session|-p|/factory-context --json --probe lead=undefined");
 	});
 
 	test("--json prints the report", async () => {
@@ -49,9 +49,9 @@ describe("doctor --context", () => {
 		assert.deepEqual(JSON.parse(out), report);
 	});
 
-	test("a configured factory's child is marked so it is neither lead nor presence announcer", async () => {
+	test("a configured factory's child is marked so it is not the lead", async () => {
 		const { out } = await run({ FACTORY_ID: "fa", FACTORY_LEAD: "fa@1" });
-		assert.match(out, /lead=fa@doctor presence=fa@doctor$/);
+		assert.match(out, /lead=fa@doctor$/);
 	});
 
 	test("exit 1 with the stderr tail when pi prints no report", async () => {
@@ -62,9 +62,9 @@ describe("doctor --context", () => {
 });
 
 describe("contextEnv", () => {
-	test("marks lead and presence only when FACTORY_ID is set, and leaves the input alone", () => {
+	test("marks the lead only when FACTORY_ID is set, and leaves the input alone", () => {
 		const env = { FACTORY_ID: " fa ", KEEP: "1" };
-		assert.deepEqual(contextEnv(env), { FACTORY_ID: " fa ", KEEP: "1", FACTORY_LEAD: "fa@doctor", FACTORY_SWARM_PRESENCE: "fa@doctor" });
+		assert.deepEqual(contextEnv(env), { FACTORY_ID: " fa ", KEEP: "1", FACTORY_LEAD: "fa@doctor" });
 		assert.equal("FACTORY_LEAD" in env, false);
 		assert.deepEqual(contextEnv({ KEEP: "1" }), { KEEP: "1" });
 	});

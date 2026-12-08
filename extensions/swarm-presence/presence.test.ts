@@ -5,7 +5,6 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type PeerInfo, PresenceStore } from "./presence.ts";
-import { ANNOUNCER, isAnnouncer } from "./index.ts";
 
 // A bare repo stands in for GitHub; each factory gets its own bare clone and clock.
 function swarm() {
@@ -56,14 +55,4 @@ test("withdraw removes the record at once and is idempotent", async () => {
 
 test("rejects factory ids that are not safe ref components", async () => {
   await assert.rejects(swarm()().announce(info("../main")), /invalid factory id/);
-});
-
-test("only the first process in a tree announces a given factory id", () => {
-  const env: Record<string, string | undefined> = {};
-  assert.equal(isAnnouncer("a", env, 10), true);
-  assert.equal(env[ANNOUNCER], "a@10");
-  assert.equal(isAnnouncer("a", env, 10), true, "same process again (reload)");
-  assert.equal(isAnnouncer("a", { ...env }, 11), false, "subagent with the inherited id");
-  assert.equal(isAnnouncer("b", { ...env }, 12), true, "a different factory spawned from a");
-  assert.equal(isAnnouncer(undefined, {}, 13), false);
 });

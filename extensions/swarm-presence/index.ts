@@ -5,20 +5,9 @@
  */
 import { hostname } from "node:os";
 import { VERSION, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { isFactoryLead } from "../../lib/identity.ts";
 import { leaseStore } from "../swarm-claim/index.ts";
 import { type PeerInfo, PresenceStore } from "./presence.ts";
-
-// `<factory_id>@<pid>` of the process that announces. Subagents inherit the environment, so
-// without it every child pi with the same FACTORY_ID would overwrite the record and delete it on exit.
-export const ANNOUNCER = "FACTORY_SWARM_PRESENCE";
-
-export function isAnnouncer(id: string | undefined, env = process.env, pid = process.pid): boolean {
-  if (!id) return false;
-  const cur = env[ANNOUNCER];
-  if (cur && cur !== `${id}@${pid}` && cur.slice(0, cur.lastIndexOf("@")) === id) return false;
-  env[ANNOUNCER] = `${id}@${pid}`;
-  return true;
-}
 
 export function peerInfo(env = process.env): PeerInfo {
   const capacity = Number(env.FACTORY_CAPACITY);
@@ -39,7 +28,8 @@ export function formatPeers(peers: { factory_id: string; kind: string; host: str
 
 export default function (pi: ExtensionAPI) {
   const id = process.env.FACTORY_ID?.trim();
-  const announcer = isAnnouncer(id);
+  // Subagents inherit FACTORY_ID; only the lead may write or withdraw the record.
+  const announcer = !!id && isFactoryLead(id);
   let store: PresenceStore | undefined;
   let timer: NodeJS.Timeout | undefined;
   let beat: Promise<unknown> = Promise.resolve();
