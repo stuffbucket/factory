@@ -7,7 +7,7 @@ Announces this factory to the swarm and lists the factories that are alive. Desi
 
 The record is the git ref `refs/heads/swarm/peer/<FACTORY_ID>` on the checkout's `origin`, an empty-tree commit whose message body is `{factory_id, kind, host, hc_machine, capacity, pi_version, expiresAt}`. Each ref has one writer, so a heartbeat is a plain force push (`presence.ts`). A peer killed without shutdown drops out of the list once `now > expiresAt + 30 s`. Pushes go through the private bare repo that `swarm-claim` sets up, with the same credentials.
 
-Only the first pi process in a process tree announces a given `FACTORY_ID`. It records itself in `FACTORY_SWARM_PRESENCE=<id>@<pid>`, so subagents that inherit the environment neither overwrite the record nor delete it when they exit.
+Only the factory's lead process announces. That is the first pi process in a tree to ask, decided by `isFactoryLead` in `lib/identity.ts` through `FACTORY_LEAD=<id>@<pid>`. `swarm-claim` and `swarm-sweeper` use the same mark. Subagents that inherit the environment neither overwrite the record nor delete it when they exit.
 
 | Env | Meaning |
 |---|---|
