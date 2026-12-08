@@ -89,11 +89,25 @@ function generatedAgentId(): string {
   return cachedAgentId;
 }
 
-let cachedProcess: ProcessIdentity | undefined;
-/** Process identity from process.env, computed once. */
+const PROCESS_IDENTITY = Symbol.for("factory.identity.process");
+/**
+ * Process identity from process.env, computed once by whichever module instance asks first.
+ * pi loads each extension with its own copy of this module, so the snapshot lives on globalThis.
+ */
 export function getProcessIdentity(): ProcessIdentity {
-  cachedProcess ??= processIdentity();
-  return cachedProcess;
+  const g = globalThis as Record<symbol, unknown>;
+  g[PROCESS_IDENTITY] ??= Object.freeze(processIdentity());
+  return g[PROCESS_IDENTITY] as ProcessIdentity;
+}
+
+/**
+ * Make children spawned from now on inherit FACTORY_PARENT_AGENT_ID=self.agent_id and generate their
+ * own agent_id. Must run after the snapshot is taken, or this process would lose its configured id;
+ * the default `self` guarantees that. Idempotent.
+ */
+export function publishLineage(env: Env = process.env, self: ProcessIdentity = getProcessIdentity()): void {
+  delete env.FACTORY_AGENT_ID;
+  Object.assign(env, childAgentEnv(self));
 }
 
 /** Env var naming the process that acts for a factory, `<factory_id>@<pid>`. Child processes inherit it. */

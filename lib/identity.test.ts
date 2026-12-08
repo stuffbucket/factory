@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { ADHOC, childAgentEnv, gitBranch, identity, isFactoryLead, processIdentity } from "./identity.ts";
+import { ADHOC, childAgentEnv, getProcessIdentity, gitBranch, identity, isFactoryLead, processIdentity, publishLineage } from "./identity.ts";
 
 describe("identity", () => {
   it("prefers env vars", () => {
@@ -71,5 +71,56 @@ describe("identity", () => {
   it("childAgentEnv links a child back to this agent", () => {
     assert.deepEqual(childAgentEnv({ factory_id: "f", agent_id: "a" }), { FACTORY_ID: "f", FACTORY_PARENT_AGENT_ID: "a" });
     assert.deepEqual(childAgentEnv({ factory_id: ADHOC, agent_id: "a" }), { FACTORY_PARENT_AGENT_ID: "a" }, "adhoc is never passed on as an explicit FACTORY_ID");
+  });
+
+  it("publishLineage makes children inherit the parent link and no agent id", () => {
+    const self = { factory_id: "fac", agent_id: "agent-7" };
+    const env: Record<string, string | undefined> = { FACTORY_ID: "fac", FACTORY_AGENT_ID: "agent-7", FACTORY_RUN: "r1" };
+    publishLineage(env, self);
+    assert.deepEqual(env, { FACTORY_ID: "fac", FACTORY_PARENT_AGENT_ID: "agent-7", FACTORY_RUN: "r1" });
+    publishLineage(env, self);
+    assert.deepEqual(env, { FACTORY_ID: "fac", FACTORY_PARENT_AGENT_ID: "agent-7", FACTORY_RUN: "r1" });
+  });
+
+  it("publishLineage does not pass on an adhoc factory id", () => {
+    const env: Record<string, string | undefined> = { FACTORY_AGENT_ID: "a" };
+    publishLineage(env, { factory_id: ADHOC, agent_id: "a" });
+    assert.deepEqual(env, { FACTORY_PARENT_AGENT_ID: "a" });
+  });
+
+  it("links parent, child and grandchild through inherited env", () => {
+    const parentEnv: Record<string, string | undefined> = { FACTORY_ID: "fac", FACTORY_AGENT_ID: "parent-1" };
+    const parent = processIdentity(parentEnv);
+    publishLineage(parentEnv, parent);
+
+    const child = processIdentity({ ...parentEnv });
+    assert.notEqual(child.agent_id, "parent-1");
+    assert.equal(child.parent_agent_id, "parent-1");
+    assert.equal(child.factory_id, "fac");
+
+    // generatedAgentId is process-global, so the child's own id is pinned here to model its separate process.
+    const childEnv: Record<string, string | undefined> = { ...parentEnv, FACTORY_AGENT_ID: child.agent_id };
+    publishLineage(childEnv, processIdentity(childEnv));
+    assert.equal(childEnv.FACTORY_AGENT_ID, undefined);
+    assert.equal(processIdentity({ ...childEnv }).parent_agent_id, child.agent_id);
+  });
+
+  it("getProcessIdentity is a frozen snapshot that later env changes do not alter", () => {
+    const keys = ["FACTORY_ID", "FACTORY_AGENT_ID", "FACTORY_PARENT_AGENT_ID"];
+    const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    try {
+      const first = getProcessIdentity();
+      process.env.FACTORY_AGENT_ID = "changed";
+      process.env.FACTORY_PARENT_AGENT_ID = "changed";
+      publishLineage();
+      assert.equal(getProcessIdentity(), first);
+      assert.notEqual(first.agent_id, "changed");
+      assert.ok(Object.isFrozen(first));
+    } finally {
+      for (const k of keys) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+    }
   });
 });
