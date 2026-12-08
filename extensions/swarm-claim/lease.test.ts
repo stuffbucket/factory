@@ -84,10 +84,11 @@ test("never prompts for credentials, even when the parent env allows it", async 
     res.end();
   });
   const original = Object.fromEntries([
-    "GIT_TERMINAL_PROMPT", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_ASKPASS", "SSH_ASKPASS", "GCM_INTERACTIVE",
+    "GIT_TERMINAL_PROMPT", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_COUNT", "GIT_ASKPASS", "SSH_ASKPASS", "GCM_INTERACTIVE",
   ].map((key) => [key, process.env[key]]));
   try {
     Object.assign(process.env, { GIT_TERMINAL_PROMPT: "1", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" });
+    delete process.env.GIT_CONFIG_COUNT;
     delete process.env.GIT_ASKPASS;
     delete process.env.SSH_ASKPASS;
     delete process.env.GCM_INTERACTIVE;

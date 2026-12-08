@@ -16,5 +16,5 @@ The lease is the git ref `refs/heads/swarm/lease/issue-<n>` on the checkout's `o
 | `FACTORY_LEAD` | Set by the lead to `<FACTORY_ID>@<pid>`. A process that inherits it with another pid (a subagent) leaves leases alone and registers no tools. |
 | `FACTORY_AGENT_ID` | Recorded in events (via `lib/identity.ts`). |
 | `FACTORY_KIND` | Also require label `factory:kind=<kind>`. |
-| `GH_TOKEN` | Used by `gh issue list` and, if set, for lease pushes. |
+| `GH_TOKEN` | Used by `gh`. `bin/factory` routes git pushes through `gh auth git-credential` when it is set (see the top-level README). |
 | `FACTORY_HOME` | Lease bookkeeping lives in `$FACTORY_HOME/swarm/<FACTORY_ID>/` (default `~/.local/state/factory`). |

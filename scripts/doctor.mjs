@@ -2,7 +2,16 @@
 import { spawn } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
-import { agentDir, buildLaunch, DEFAULT_MODEL, ensureAgentDir, factoryHome, findPi, ROOT } from "./launcher.mjs";
+import {
+	agentDir,
+	buildLaunch,
+	DEFAULT_MODEL,
+	ensureAgentDir,
+	factoryHome,
+	findPi,
+	hasGhToken,
+	ROOT,
+} from "./launcher.mjs";
 
 export function versionAtLeast(version, min) {
 	const a = version.replace(/^v/, "").split(".").map(Number);
@@ -56,6 +65,8 @@ export async function runChecks(env = process.env) {
 
 	const hc = join(factoryHome(env), "bin", "hc");
 	add(existsSync(hc) ? "ok" : "warn", "hc", existsSync(hc) ? hc : `${hc} not found`);
+	if (hasGhToken(env)) add("ok", "git auth", "GH_TOKEN set: git uses gh auth git-credential for github.com");
+	else add("warn", "git auth", "GH_TOKEN unset: git pushes use your own git credential helpers");
 	return checks;
 }
 

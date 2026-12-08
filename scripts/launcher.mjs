@@ -86,13 +86,35 @@ export function adhocRun(cwd, now) {
 	return `${label || "root"}-${now.toISOString().replace(/[-:]|\.\d+/g, "")}`;
 }
 
+export const hasGhToken = (env = process.env) => Boolean(env.GH_TOKEN?.trim());
+
+/**
+ * Env entries, appended after the caller's GIT_CONFIG_* ones, that make gh git's only credential helper for
+ * github.com. The empty value drops every helper configured before it. {} without GH_TOKEN, or when
+ * GIT_CONFIG_COUNT is not a count (git then refuses to run at all).
+ */
+export function ghCredentialEnv(env = process.env) {
+	if (!hasGhToken(env)) return {};
+	const raw = env.GIT_CONFIG_COUNT ?? "0";
+	if (!/^\d+$/.test(raw)) return {};
+	const n = Number(raw);
+	const key = "credential.https://github.com.helper";
+	return {
+		GIT_CONFIG_COUNT: String(n + 2),
+		[`GIT_CONFIG_KEY_${n}`]: key,
+		[`GIT_CONFIG_VALUE_${n}`]: "",
+		[`GIT_CONFIG_KEY_${n + 1}`]: key,
+		[`GIT_CONFIG_VALUE_${n + 1}`]: "!gh auth git-credential",
+	};
+}
+
 /** The pi command line and environment for `factory <args>`. An existing FACTORY_RUN wins. */
 export function buildLaunch(args, env = process.env, pi = findPi(), now = new Date(), cwd = process.cwd()) {
 	const run = env.FACTORY_RUN?.trim() ? {} : { FACTORY_RUN: adhocRun(cwd, now) };
 	return {
 		command: process.execPath,
 		args: [pi.cli, ...args],
-		env: { ...env, ...run, PI_CODING_AGENT_DIR: agentDir(env) },
+		env: { ...env, ...run, ...ghCredentialEnv(env), PI_CODING_AGENT_DIR: agentDir(env) },
 	};
 }
 

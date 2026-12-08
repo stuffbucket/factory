@@ -26,12 +26,8 @@ export function leaseStore(cwd: string, factoryId: string, env = process.env): L
   const git = (...a: string[]) => execFileSync("git", ["-C", dir, ...a], { stdio: "ignore" });
   git("init", "--quiet", "--bare");
   git("config", "remote.origin.url", remote);
-  if (env.GH_TOKEN) {
-    // Push with the same token gh uses, read from the environment at push time; never stored.
-    git("config", "--replace-all", "credential.helper", "");
-    git("config", "--add", "credential.helper",
-      '!f() { test "$1" = get && printf "username=x-access-token\\npassword=%s\\n" "$GH_TOKEN"; }; f');
-  }
+  // Drop the helper earlier versions stored here; credentials now come from the launcher's env. Exits 5 if none.
+  try { git("config", "--unset-all", "credential.helper"); } catch {}
   return new LeaseStore({ cwd: dir });
 }
 
