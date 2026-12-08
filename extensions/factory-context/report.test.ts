@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { buildReport, extensionName, formatText, leadModeInContext, observePrompt, parseArgs, swarmClaimState, type Probe } from "./report.ts";
+import { buildReport, extensionName, formatText, leadModeInContext, observePrompt, packageRoots, parseArgs, swarmClaimState, type Probe } from "./report.ts";
 
 const CANARY = "CANARY-skill-body-text";
 const CWD = "/work/proj";
@@ -183,6 +183,54 @@ describe("buildReport", () => {
   });
 });
 
+describe("packageRoots", () => {
+  const pkg = (baseDir: string, scope: string) => ({ origin: "package", scope, baseDir });
+
+  test("one root from user scope", () => {
+    const tools = [{ name: "t", path: "/f/extensions/x/index.ts", ...pkg("/f", "user") }];
+    assert.deepEqual(packageRoots(probe({ tools })), [{ root: "/f", scope: "user" }]);
+    assert.deepEqual(buildReport(probe({ tools })).packages, [{ root: "/f", scope: "user" }]);
+  });
+
+  test("a user root and a project root both appear (issue 76)", () => {
+    const r = buildReport(
+      probe({
+        commands: [{ name: "c", source: "extension", ...pkg("/b/factory", "project") }],
+        tools: [{ name: "t", ...pkg("/a/factory", "user") }],
+      }),
+    );
+    assert.deepEqual(r.packages, [
+      { root: "/a/factory", scope: "user" },
+      { root: "/b/factory", scope: "project" },
+    ]);
+    assert.match(formatText(r), /^package {6}\/a\/factory \(user\), \/b\/factory \(project\)$/m);
+  });
+
+  test("top-level sources and sources without a baseDir are ignored", () => {
+    const r = packageRoots(
+      probe({
+        commands: [{ name: "c", source: "extension", origin: "top-level", scope: "user", baseDir: "/home/u/.pi/agent" }],
+        tools: [{ name: "t", origin: "package", scope: "user" }, { name: "u" }],
+      }),
+    );
+    assert.deepEqual(r, []);
+    assert.match(formatText(buildReport(probe())), /^package {6}none seen$/m);
+  });
+
+  test("duplicates collapse, but the same root in two scopes stays two", () => {
+    const tools = [
+      { name: "a", ...pkg("/f", "user") },
+      { name: "b", ...pkg("/f", "user") },
+      { name: "c", ...pkg("/f", "project") },
+    ];
+    const commands = [{ name: "d", source: "extension", ...pkg("/f", "user") }];
+    assert.deepEqual(packageRoots(probe({ tools, commands })), [
+      { root: "/f", scope: "project" },
+      { root: "/f", scope: "user" },
+    ]);
+  });
+});
+
 describe("formatText", () => {
   const entries = [
     commandEntry(`<skill name="lead-mode" location="${LEAD_DIR}/SKILL.md">\n${CANARY}\n</skill>`),
@@ -213,7 +261,8 @@ describe("formatText", () => {
     assert.equal(lines[5], "skills       0 model-visible, 4 hidden; hidden lead deps: architect, lead-mode, principle-* (2); missing: none");
     assert.equal(lines[6], "agents       2 roles: fast=maximal/claude:medium, lead-agent=inherit");
     assert.match(lines[7]!, /^extensions {3}none \(only those with commands or tools; handler-only extensions and pi built-ins are not listed\)$/);
-    assert.match(lines[8]!, /^gates {8}swarm-claim: not-loaded; lead-gate: unknown \(/);
+    assert.equal(lines[8], "package      none seen");
+    assert.match(lines[9]!, /^gates {8}swarm-claim: not-loaded; lead-gate: unknown \(/);
   });
 
   test("absent conventions and unknown ones", () => {

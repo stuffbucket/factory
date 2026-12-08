@@ -36,6 +36,13 @@ function agentsFor(cwd: string): Probe["agents"] {
   }
 }
 
+/** origin, scope and baseDir from sourceInfo, only those present. */
+const provenance = (info: { origin?: string; scope?: string; baseDir?: string } | undefined) => ({
+  ...(info?.origin ? { origin: info.origin } : {}),
+  ...(info?.scope ? { scope: info.scope } : {}),
+  ...(info?.baseDir ? { baseDir: info.baseDir } : {}),
+});
+
 export default function factoryContext(pi: ExtensionAPI) {
   let sighting: Sighting | undefined;
   let runSkills: Skills;
@@ -82,8 +89,8 @@ export default function factoryContext(pi: ExtensionAPI) {
       identity: getProcessIdentity(),
       skills: ctx.getSystemPromptOptions().skills ?? [],
       contextEntries: ctx.sessionManager.buildContextEntries(),
-      commands: pi.getCommands().map((c) => ({ name: c.name, source: c.source, path: c.sourceInfo?.path })),
-      tools: pi.getAllTools().map((t) => ({ name: t.name, path: t.sourceInfo?.path })),
+      commands: pi.getCommands().map((c) => ({ name: c.name, source: c.source, path: c.sourceInfo?.path, ...provenance(c.sourceInfo) })),
+      tools: pi.getAllTools().map((t) => ({ name: t.name, path: t.sourceInfo?.path, ...provenance(t.sourceInfo) })),
       agents: agentsFor(ctx.cwd),
       heldIssues: [...held],
       realpath,
