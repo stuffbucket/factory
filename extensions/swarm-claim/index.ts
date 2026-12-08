@@ -68,8 +68,11 @@ export default function (pi: ExtensionAPI) {
   };
   const describe = (l: Lease) => `${l.key} held by ${l.owner} until ${l.expiresAt} (epoch ${l.epoch}, lease ${l.sha})`;
   const claim = async (issue?: number) => {
-    const l = await need().claim(issue);
-    return l ? describe(l) : issue ? `issue-${issue} is held by another factory` : "no ready issue without a live lease";
+    const c = need();
+    const before = new Set(c.held.keys());
+    const l = await c.claim(issue);
+    if (!l) return issue ? `issue-${issue} is held by another factory` : "no ready issue without a live lease";
+    return before.has(Number(l.key.slice("issue-".length))) ? `already holding ${describe(l)}` : describe(l);
   };
 
   pi.on("session_start", async (_e, ctx) => {

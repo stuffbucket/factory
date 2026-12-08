@@ -24,15 +24,18 @@ export class Claimer {
     this.o = o;
   }
 
-  /** Claim `issue`, or else the oldest ready issue this factory does not already hold. Null if none is free. */
+  /**
+   * Claim `issue`, or else the oldest ready issue this factory does not already hold, or else
+   * renew and return one it already holds. Null if none is free and none is held.
+   */
   claim(issue?: number): Promise<Lease | null> {
     return this.serial(async () => {
       const todo = issue !== undefined
         ? [issue]
-        : (await this.o.listReady())
+        : [...(await this.o.listReady())
             .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.number - b.number)
             .map((i) => i.number)
-            .filter((n) => !this.held.has(n));
+            .filter((n) => !this.held.has(n)), ...this.held.keys()];
       for (const n of todo) {
         const lease = await this.o.store.acquire(issueKey(n), this.o.owner);
         if (!lease) continue;
@@ -45,16 +48,16 @@ export class Claimer {
     });
   }
 
-  /** Re-adopt leases this owner still holds on the remote (after a restart or reload). */
+  /** Re-adopt unexpired leases this owner holds on the remote (after a restart or reload). */
   adopt(): Promise<number[]> {
     return this.serial(async () => {
       for (const l of await this.o.store.list()) {
         const m = ISSUE_KEY.exec(l.key);
-        if (!m || l.owner !== this.o.owner || this.held.has(Number(m[1]))) continue;
+        if (!m || l.owner !== this.o.owner || this.held.has(Number(m[1])) || this.o.store.isExpired(l)) continue;
         const lease = await this.o.store.acquire(l.key, this.o.owner);
         if (!lease) continue;
         this.held.set(Number(m[1]), lease);
-        this.o.onEvent?.("renewed", lease);
+        this.o.onEvent?.(lease.epoch === l.epoch ? "renewed" : "acquired", lease);
       }
       return [...this.held.keys()];
     });
@@ -83,7 +86,9 @@ export class Claimer {
 
   releaseAll(): Promise<void> {
     return this.serial(async () => {
-      for (const n of [...this.held.keys()]) await this.drop(n).catch(() => false);
+      for (const n of [...this.held.keys()]) {
+        await this.drop(n).catch((e) => console.error(`[swarm-claim] release of issue-${n} failed: ${(e as Error).message}`));
+      }
     });
   }
 
