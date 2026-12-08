@@ -89,11 +89,15 @@ function generatedAgentId(): string {
   return cachedAgentId;
 }
 
-let cachedProcess: ProcessIdentity | undefined;
-/** Process identity from process.env, computed once. */
-export function getProcessIdentity(): ProcessIdentity {
-  cachedProcess ??= processIdentity();
-  return cachedProcess;
+const PROCESS_KEY = Symbol.for("factory.identity.process");
+/**
+ * Process identity, computed from process.env the first time any module copy asks. The frozen snapshot
+ * lives on globalThis, so every jiti module copy (pi loads each extension with moduleCache:false) and
+ * /reload share it, and later process.env writes (agent-lineage) never change it.
+ */
+export function getProcessIdentity(): Readonly<ProcessIdentity> {
+  const g = globalThis as Record<symbol, Readonly<ProcessIdentity> | undefined>;
+  return (g[PROCESS_KEY] ??= Object.freeze(processIdentity()));
 }
 
 /** Env var naming the process that acts for a factory, `<factory_id>@<pid>`. Child processes inherit it. */
@@ -182,7 +186,7 @@ export function identity(ctx: IdentityContext | undefined, base: ProcessIdentity
  * Environment a spawner should give a child agent so its telemetry links back here.
  * The child generates its own agent_id unless the spawner also sets FACTORY_AGENT_ID.
  */
-export function childAgentEnv(base: ProcessIdentity = getProcessIdentity()): Record<string, string> {
+export function childAgentEnv(base: Readonly<ProcessIdentity> = getProcessIdentity()): Record<string, string> {
   // A child given FACTORY_ID=adhoc would look configured to swarm-claim; it derives `adhoc` itself.
   if (base.factory_id === ADHOC) return { FACTORY_PARENT_AGENT_ID: base.agent_id };
   return { FACTORY_ID: base.factory_id, FACTORY_PARENT_AGENT_ID: base.agent_id };

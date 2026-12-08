@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { ADHOC, childAgentEnv, gitBranch, identity, isFactoryLead, processIdentity } from "./identity.ts";
+import { ADHOC, childAgentEnv, gitBranch, identity, getProcessIdentity, isFactoryLead, processIdentity } from "./identity.ts";
 
 describe("identity", () => {
   it("prefers env vars", () => {
@@ -71,5 +71,13 @@ describe("identity", () => {
   it("childAgentEnv links a child back to this agent", () => {
     assert.deepEqual(childAgentEnv({ factory_id: "f", agent_id: "a" }), { FACTORY_ID: "f", FACTORY_PARENT_AGENT_ID: "a" });
     assert.deepEqual(childAgentEnv({ factory_id: ADHOC, agent_id: "a" }), { FACTORY_PARENT_AGENT_ID: "a" }, "adhoc is never passed on as an explicit FACTORY_ID");
+  });
+});
+
+describe("getProcessIdentity", () => {
+  it("is one frozen snapshot", () => {
+    const a = getProcessIdentity();
+    assert.ok(Object.isFrozen(a));
+    assert.equal(getProcessIdentity(), a);
   });
 });
