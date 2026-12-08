@@ -60,6 +60,19 @@ test("expired lease is taken over; the old holder's renew is rejected", async ()
   assert.equal(await a.release(held), false);
 });
 
+test("an expired lease is acquired fresh even by its own owner", async () => {
+  const factory = swarm();
+  let clock = 1_000_000;
+  const a = factory({ ttlMs: 1000, now: () => clock });
+  const old = await a.acquire("issue-4", "fa");
+  assert.ok(old);
+  clock += 1000 + 30_001;
+  const fresh = await a.acquire("issue-4", "fa");
+  assert.equal(fresh?.epoch, 2);
+  assert.equal(fresh?.acquiredAt, new Date(clock).toISOString());
+  await assert.rejects(a.renew(old), LeaseLostError);
+});
+
 test("renew extends, re-acquire re-adopts, release deletes", async () => {
   const factory = swarm();
   let clock = 0;

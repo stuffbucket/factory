@@ -86,6 +86,42 @@ test("a restarted factory re-adopts its own leases only; releaseAll gives them b
   assert.equal((await a.store.read("issue-2"))?.owner, "fb");
 });
 
+// Run A claims and dies without releasing; run B starts with the same FACTORY_ID.
+function restart(issue: number, ttlMs: number, clock: { t: number }) {
+  const a = swarm(ready(issue))("fa", { ttlMs, now: () => clock.t });
+  const events: string[] = [];
+  const b = new Claimer({ store: a.store, owner: "fa", listReady: async () => ready(issue), onEvent: (e, l) => events.push(`${e} ${l.key}`) });
+  return { a: a.claimer, b, events };
+}
+
+test("a new run does not adopt its owner's expired lease; claim acquires it fresh", async () => {
+  const clock = { t: 1_000_000 };
+  const { a, b, events } = restart(4, 1000, clock);
+  const old = await a.claim();
+  assert.ok(old);
+  clock.t += 1000 + 30_001;
+  assert.deepEqual(await b.adopt(), []);
+  const lease = await b.claim();
+  assert.equal(lease?.key, "issue-4");
+  assert.equal(lease?.epoch, old.epoch + 1);
+  assert.equal(lease?.acquiredAt, new Date(clock.t).toISOString());
+  assert.deepEqual(events, ["acquired issue-4"]);
+});
+
+test("a new run adopts its owner's live lease; claim hands back the held issue", async () => {
+  const clock = { t: 1_000_000 };
+  const { a, b, events } = restart(4, 1000, clock);
+  const old = await a.claim();
+  assert.ok(old);
+  clock.t += 500;
+  assert.deepEqual(await b.adopt(), [4]);
+  const lease = await b.claim();
+  assert.equal(lease?.key, "issue-4");
+  assert.equal(lease?.epoch, old.epoch);
+  assert.equal(lease?.acquiredAt, old.acquiredAt);
+  assert.deepEqual(events, ["renewed issue-4", "renewed issue-4"]);
+});
+
 test("leaseStore keeps a private bare repo pointing at the checkout's origin", () => {
   const root = mkdtempSync(join(tmpdir(), "claim-home-"));
   const work = join(root, "work");
