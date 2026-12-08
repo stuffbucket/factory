@@ -27,14 +27,16 @@ export const CROSS_LINES = 50;
  *   | { kind: "skill", name: string, via: "read" | "shell" | "expand", ok: boolean }
  *   | { kind: "playbook", file: string, text: string, ok: boolean }
  *   | { kind: "mutate", tool: "write" | "edit" | "bash", what: string, lines: number, ok: boolean }
- *   | { kind: "commit" | "push" | "pr-checks", ok: boolean }
- *   | { kind: "pr-create", pr?: number, body?: string, ok: boolean }
+ *   | { kind: "pr-checks", ok: boolean }
+ *   | { kind: "commit" | "push", dir?: string, ok: boolean }
+ *   | { kind: "pr-create", pr?: number, body?: string, dir?: string, ok: boolean }
  *   | { kind: "stat", files: number, lines: number }
  *   | { kind: "subagent", agents: string[], unnamed: number, ok: boolean }
  *   | { kind: "say", text: string }
  * )} Event
+ *   `dir` is where a commit, push or pr-create ran: relative to the shell's start dir, or absolute; undefined when a `cd` target is unknowable.
  * @typedef {{ sessionId: string, cwd?: string, factoryId?: string, run?: string, endedAt: string, events: Event[] }} Trace
- * @typedef {{ result: "pass" | "fail" | "n/a", reason: string }} Verdict
+ * @typedef {{ result: "pass" | "fail" | "n/a", reason: string, missing?: ("how" | "architect")[] }} Verdict
  * @typedef {{ id: string, name: string, description: string, quote: string, check: (t: Trace, c: Ctx) => Verdict, due?: (e: Event) => boolean }} Rule
  *   `due` matches the pending event by which the rule must already pass; extensions/lead-gate checks it then.
  * @typedef {{ root: string, skillLines: string[], principles: { name: string, slug: string, line: string }[], agents: Set<string>, prBody?: string, prBodyGap?: string, prSize?: { files: number, lines: number } }} Ctx
@@ -95,7 +97,7 @@ function textOf(content) {
   return Array.isArray(content) ? content.filter((b) => b.type === "text").map((b) => b.text).join("\n") : "";
 }
 
-const lineCount = (s) => (typeof s === "string" && s ? s.replace(/\n$/, "").split("\n").length : 0);
+export const lineCount = (s) => (typeof s === "string" && s ? s.replace(/\n$/, "").split("\n").length : 0);
 
 function leaves(value) {
   if (typeof value === "string") return [value];
@@ -144,24 +146,34 @@ const REDIRECT = /(?<![&>\d])\d?>>?(?![&>])\s*([^\s|;&<>]+)/g;
 export function bashEvents(command, output, ok) {
   const events = [];
   let committed = false;
+  let dir = ".";
   for (const seg of segments(command)) {
     const words = seg.blank.replace(ENV_PREFIX, "");
-    const git = /^git(?:\s+-[Cc]\s+\S+)*\s+([\w-]+)/.exec(words)?.[1];
+    const cd = /^cd(?:\s+(.+))?$/.exec(words);
+    if (cd) dir = cdTarget(dir, cd[1]);
+    const m = /^git((?:\s+-[Cc]\s+\S+)*)\s+([\w-]+)/.exec(words);
+    const git = m?.[2];
     const gh = /^gh\s+pr\s+([\w-]+)/.exec(words)?.[1];
+    let cwd = dir;
+    for (const c of m?.[1].matchAll(/-C\s+(\S+)/g) ?? []) cwd = cdTarget(cwd, c[1]);
     if (git === "commit") {
-      events.push({ kind: "commit", ok });
+      events.push({ kind: "commit", dir: cwd, ok });
       committed = true;
-    } else if (git === "push") events.push({ kind: "push", ok });
+    } else if (git === "push") events.push({ kind: "push", dir: cwd, ok });
     else if (gh === "create") {
       const pr = [...output.matchAll(/\/pull\/(\d+)/g)].at(-1)?.[1];
       // From the raw command, not the segment: the body may sit in a heredoc.
       const body = /--body(?:\s+|=)(["'])([\s\S]*?)\1/.exec(command)?.[2];
-      events.push({ kind: "pr-create", pr: pr && Number(pr), body, ok });
+      events.push({ kind: "pr-create", pr: pr && Number(pr), body, dir: cwd, ok });
     } else if (gh === "checks") events.push({ kind: "pr-checks", ok });
     else if (GIT_MUTATING.has(git) || GH_MUTATING.has(gh) || MUTATING.test(words) || [...words.matchAll(REDIRECT)].some((m) => m[1] !== "/dev/null")) {
       events.push({ kind: "mutate", tool: "bash", what: seg.raw, lines: 0, ok });
     } else if (READER.test(words)) {
-      for (const tok of seg.raw.split(/\s+/)) events.push(...loadEvent(tok.replace(/^["']|["']$/g, ""), output, ok, "shell"));
+      for (const tok of seg.raw.split(/\s+/)) {
+        const path = tok.replace(/^["']|["']$/g, "");
+        // After a `cd` to an unknowable dir a relative path is read as written, as before dirs were tracked.
+        events.push(...loadEvent(dir === undefined || dir === "." || path.startsWith("/") ? path : posix.join(dir, path), output, ok, "shell"));
+      }
     }
   }
   if (committed) {
@@ -170,6 +182,12 @@ export function bashEvents(command, output, ok) {
     }
   }
   return events;
+}
+
+/** The dir after `cd target`, or undefined when the target (or the dir it is relative to) is not a plain path. */
+function cdTarget(dir, target) {
+  if (dir === undefined || !target || /["'`$\\~*?\s]|^-/.test(target)) return undefined;
+  return target.startsWith("/") ? posix.normalize(target) : posix.join(dir, target);
 }
 
 /** Drops heredoc bodies and blanks quoted text before splitting on && || ; | newline, so text inside quotes never matches. */
@@ -254,7 +272,9 @@ const loaded = (name) => (e) => e.kind === "skill" && e.ok && e.name === name;
 const isMutation = (e) => e.kind === "mutate" || e.kind === "commit" || e.kind === "push" || e.kind === "pr-create";
 // A `gh pr create` the gate blocked comes back as an error result; that PR was never opened.
 const isPrOpened = (e) => e.kind === "pr-create" && e.ok;
-const isShip = (e) => e.kind === "commit" || e.kind === "push" || e.kind === "pr-create";
+export const isShip = (e) => e.kind === "commit" || e.kind === "push" || e.kind === "pr-create";
+// A commit the gate blocked comes back as an error result and did not ship.
+export const isShipped = (e) => isShip(e) && e.ok;
 const isChecks = (e) => e.kind === "pr-checks" || (e.kind === "subagent" && e.agents.includes("ci-watcher"));
 const isCommit = (e) => e.kind === "commit" && e.ok;
 const norm = (s) => s.toLowerCase().replace(/[-_]/g, " ").replace(/\s+/g, " ").trim();
@@ -382,6 +402,7 @@ export const RULES = [
     name: "how-architect",
     description: "nontrivial changes load how and, across a function boundary, architect before shipping",
     quote: "Code crossing a function boundary → the **architect** skill",
+    due: isShip,
     check(t, ctx) {
       const size = ctx.prSize ?? changeSize(t);
       if (!size) return na("the lead committed and edited nothing");
@@ -389,12 +410,12 @@ export const RULES = [
       const label = `${size.files} files, ${size.lines} lines`;
       if (size.lines < NONTRIVIAL_LINES && size.files < 2) return na(`${label} is below the nontrivial threshold`);
       const crosses = size.lines >= CROSS_LINES || size.files >= 2;
-      const ship = at(t, isShip);
+      const ship = at(t, isShipped);
       const missing = [];
       if (!(at(t, loaded("how")) < ship)) missing.push("how");
       const skipped = t.events.some((e) => e.kind === "say" && /architect skipped:\s*\S/i.test(e.text));
       if (crosses && !skipped && !(at(t, loaded("architect")) < ship)) missing.push("architect");
-      return missing.length ? fail(`${label}; ${missing.join(" and ")} not loaded before shipping`) : pass(`${label}; required skills loaded before shipping`);
+      return missing.length ? { ...fail(`${label}; ${missing.join(" and ")} not loaded before shipping`), missing } : pass(`${label}; required skills loaded before shipping`);
     },
   },
   {

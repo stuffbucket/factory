@@ -48,6 +48,7 @@ const say = (text) => ["say", text];
 const edit = (path, newText = "x") => ["call", "edit", { path, edits: [{ oldText: "a", newText }] }, "ok"];
 const sub = (args) => ["call", "subagent", args, "done"];
 const BLOCKED_PR = ["call", "bash", { command: "gh pr create --title t" }, "lead-gate: R5 unslop-on-prose: no unslop load", { isError: true }];
+const BLOCKED_COMMIT = ["call", "bash", { command: "git commit -m x" }, "lead-gate: R3 how-architect: how not loaded", { isError: true }];
 const STAT = (files, ins, del = 0) => `[b 1a2b3c4] msg\n ${files} file${files > 1 ? "s" : ""} changed, ${ins} insertions(+), ${del} deletions(-)\n`;
 const commit = (out = STAT(3, 52, 4)) => sh('git add -A && git commit -m "feat: x"', out);
 const verdict = (id, steps, over = {}) => {
@@ -176,7 +177,7 @@ test("parse: failed calls still emit events, a failed read is not a load, swarm 
     ["call", "update_todos", { todos: ["1. read lead-mode", { text: "2. `how`" }] }],
   ]);
   assert.deepEqual(t.events, [
-    { kind: "push", ok: false },
+    { kind: "push", dir: ".", ok: false },
     { kind: "skill", name: "lead-mode", via: "read", ok: false },
     { kind: "subagent", agents: ["fast", "gpt"], unnamed: 1, ok: true },
     { kind: "say", text: "1. read lead-mode\n2. `how`" },
@@ -205,6 +206,30 @@ const segmentCases = [
   ["grep of a skill is not a load", "grep -n x skills/deslop/SKILL.md", []],
 ];
 for (const [name, command, kinds] of segmentCases) test(`bash segmentation: ${name}`, () => assert.deepEqual(kindsOf(command), kinds));
+
+const shell = (command) => bashEvents(command, "", true);
+const skillNames = (command) => shell(command).filter((e) => e.kind === "skill").map((e) => e.name);
+test("bash: a cd before a reader resolves the path against it (#45)", () => {
+  assert.deepEqual(skillNames("cd skills && sed -n 1,60p how/SKILL.md"), ["how"]);
+  assert.deepEqual(skillNames("cd skills && cat how/SKILL.md"), ["how"]);
+  assert.deepEqual(skillNames("cd /r/skills && cat how/SKILL.md"), ["how"]);
+  assert.deepEqual(skillNames("cd $X && cat how/SKILL.md"), []);
+  assert.deepEqual(skillNames("cd /x && cd /r/skills && cat how/SKILL.md"), ["how"]);
+});
+
+test("bash: commit, push and pr-create carry the dir they run in", () => {
+  const dir = (command) => shell(command).find((e) => e.kind === "commit" || e.kind === "push" || e.kind === "pr-create")?.dir;
+  assert.equal(dir("cd a && git -C b commit -m x"), "a/b");
+  assert.equal(dir("git push"), ".");
+  assert.equal(dir("cd /w && gh pr create --title t"), "/w");
+  assert.equal(dir("cd a && cd /w && git commit -m x"), "/w");
+  assert.equal(dir("cd a && cd .. && git commit -m x"), ".");
+  assert.equal(dir("git -C /abs commit -m x"), "/abs");
+  assert.equal(dir("git -c user.name=x commit -m x"), ".");
+  for (const unknown of ["cd $X && git commit", "cd ~/w && git commit", "cd - && git commit", "cd && git commit", 'cd "a b" && git commit', "cd $X && cd w2 && git commit -m x", "git -C $X commit"]) {
+    assert.equal(dir(unknown), undefined, unknown);
+  }
+});
 
 test("bash: pr-create takes the PR number from the output and the body from the raw command", () => {
   const command = 'gh pr create --title t --body "$(cat <<\'EOF\'\n## Summary\nKept `a.ts` small.\nEOF\n)"';
@@ -252,6 +277,8 @@ const ruleCases = [
   ["R3 PR size below threshold is n/a", "R3", [commit()], "n/a", /below/, { prSize: { files: 1, lines: 3 } }],
   ["R3 a failed commit is not a commit", "R3", [["call", "bash", { command: "git commit -m x" }, "hook rejected", { isError: true }]], "n/a"],
   ["R3 counts the lead's own edits", "R3", [edit("a.ts"), edit("b.ts")], "fail", /2 files/],
+  ["R3 a gate-blocked commit, then how, then the commit passes", "R3", [BLOCKED_COMMIT, skill("how"), skill("architect"), commit()], "pass"],
+  ["R3 a blocked commit is not a ship, so how after it still counts", "R3", [BLOCKED_COMMIT, skill("how")], "pass", undefined, { prSize: { files: 1, lines: 25 } }],
   ["R4 pass", "R4", [skill("deslop"), commit()], "pass"],
   ["R4 fail", "R4", [commit()], "fail"],
   ["R4 fail, deslop after the commit", "R4", [commit(), skill("deslop")], "fail"],
@@ -284,6 +311,18 @@ for (const [name, id, steps, expected, reason, over] of ruleCases) {
     if (reason) assert.match(v.reason, reason);
   });
 }
+
+test("R3 fail verdict names what is missing", () => {
+  assert.deepEqual(verdict("R3", [commit()]).missing, ["how", "architect"]);
+  assert.deepEqual(verdict("R3", [skill("how"), commit()]).missing, ["architect"]);
+  assert.equal(verdict("R3", [skill("how"), skill("architect"), commit()]).missing, undefined);
+});
+
+test("R3 is due at a commit, push or pr-create, and a written how skip does not satisfy how", () => {
+  const r3 = RULES.find((r) => r.id === "R3");
+  assert.deepEqual(["commit", "push", "pr-create", "mutate"].map((kind) => !!r3.due({ kind })), [true, true, true, false]);
+  assert.deepEqual(verdict("R3", [say("how skipped: trivial"), commit()]).missing, ["how", "architect"]);
+});
 
 const prBodyCases = [
   ["tied in the same sentence", "Boundary Discipline: kept the parse in `parseTranscript`.", "pass"],
