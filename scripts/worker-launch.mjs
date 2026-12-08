@@ -1,15 +1,18 @@
 // Start `factory-worker.sh <id> [max]` in a terminal of the factory hc core: a herdr.app tab when the
-// window shows a `factory` space, else a background hc terminal. Called by factory-worker.sh only.
+// window shows a `factory` space, else a background hc terminal. Called by factory-worker.sh only,
+// which has already cd'd into the checkout to work on. That checkout is the terminal's cwd, because pi's
+// cwd picks the repo (swarm-claim reads its origin) and gh picks the GitHub account from it.
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /**
  * Env the worker reads that must travel in argv: a core terminal gets the core's env, not ours.
- * GH_TOKEN is never here; the worker resolves it from FACTORY_GH_USER inside the core.
+ * GH_TOKEN is never here; the worker resolves it from FACTORY_GH_USER, or the checkout's default gh
+ * account, inside the core.
  */
 export const FORWARD = [
-	"FACTORY_GH_USER",
+	"FACTORY_GH_USER", "FACTORY_NOTES",
 	"FACTORY_HOME", "FACTORY_GATEWAY_URL",
 	"FACTORY_HC", "FACTORY_HC_SESSION", "FACTORY_HC_MACHINE",
 	"FACTORY_KIND", "FACTORY_CAPACITY",
@@ -33,22 +36,22 @@ export const STAY = {
 	FACTORY_NO_HC: "only means something where it is set; the relaunch adds its own",
 };
 
-/** @typedef {{ script: string, args: string[], id: string, repo: string, session: string }} Job */
+/**
+ * `root` is the factory checkout (where scripts/hc is), `cwd` the checkout the worker works on.
+ * @typedef {{ script: string, args: string[], id: string, root: string, cwd: string, session: string }} Job
+ */
 /** @typedef {{ kind: "app", space: string } | { kind: "hc", why: string }} Route */
 
 /** @returns {Job} from `worker-launch.mjs <abs script> <id> [max]`; factory-worker.sh validated the id. */
-export function job(argv, env) {
+export function job(argv, env, cwd = process.cwd()) {
 	const [script, ...args] = argv;
-	return { script, args, id: args[0], repo: dirname(dirname(script)), session: env.FACTORY_HC_SESSION || "factory" };
+	return { script, args, id: args[0], root: dirname(dirname(script)), cwd, session: env.FACTORY_HC_SESSION || "factory" };
 }
 
-/** Why this env can't be relaunched, or null. Checked before anything starts. */
+/** Why this env can't be relaunched, or null. Only a bare GH_TOKEN is refused. Checked before anything starts. */
 export function refusal(env) {
-	if (env.FACTORY_GH_USER) return null;
-	if (env.GH_TOKEN) {
-		return "GH_TOKEN can't travel into the factory core because argv is readable with `hc get`. Set FACTORY_GH_USER=<gh account> and the worker resolves the token there, or set FACTORY_NO_HC=1 to run here.";
-	}
-	return "set FACTORY_GH_USER=<gh account> so the worker can resolve its token in the factory core, or set FACTORY_NO_HC=1 with GH_TOKEN to run here";
+	if (env.FACTORY_GH_USER || !env.GH_TOKEN) return null;
+	return "GH_TOKEN can't travel into the factory core because argv is readable with `hc get`. Set FACTORY_GH_USER=<gh account> and the worker resolves the token there, unset GH_TOKEN to use this checkout's default gh account, or set FACTORY_NO_HC=1 to run here.";
 }
 
 /** The program the core runs: `/usr/bin/env K=V... FACTORY_NO_HC=1 <script> <id> [max]`. */
@@ -69,11 +72,11 @@ export function route(ls, session) {
 }
 
 export const tabNewArgs = (j, space, argv) => [
-	"do", "tab.new", "--space", space, "--name", j.id, "--folder", j.repo, "--argv", JSON.stringify(argv), "--focus", "false",
+	"do", "tab.new", "--space", space, "--name", j.id, "--folder", j.cwd, "--argv", JSON.stringify(argv), "--focus", "false",
 ];
 
 export const hcRunArgs = (j, argv) => [
-	"run", "--bg", "--json", "--no-parent", "--cwd", j.repo, "--name", j.id,
+	"run", "--bg", "--json", "--no-parent", "--cwd", j.cwd, "--name", j.id,
 	"--label", "factory=1", "--label", `factory_id=${j.id}`, "--", ...argv,
 ];
 
@@ -91,7 +94,7 @@ export function main(argv, env = process.env, say = (s) => process.stdout.write(
 		console.error(`factory-worker ${j.id}: ${why}`);
 		return 2;
 	}
-	const hc = join(j.repo, "scripts/hc");
+	const hc = join(j.root, "scripts/hc");
 	const wargv = workerArgv(j, env);
 	const r = route(tryJson(() => run("herdr-app", ["ls"], env)), j.session);
 	let addr, watch;

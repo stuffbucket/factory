@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -9,16 +9,17 @@ import { FORWARD, STAY, hcRunArgs, job, refusal, route, tabNewArgs, workerArgv }
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = join(ROOT, "scripts/factory-worker.sh");
-const tmp = mkdtempSync(join(tmpdir(), "factory-worker-launch-"));
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), "factory-worker-launch-")));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
 const nodeDir = dirname(process.execPath);
 
 describe("worker-launch pure pieces", () => {
-	const j = job([SCRIPT, "w1", "3"], {});
+	const j = job([SCRIPT, "w1", "3"], {}, "/work/target");
 
-	test("job derives repo and session", () => {
-		assert.deepEqual(j, { script: SCRIPT, args: ["w1", "3"], id: "w1", repo: ROOT, session: "factory" });
+	test("job derives the factory root from the script and takes the target as cwd", () => {
+		assert.deepEqual(j, { script: SCRIPT, args: ["w1", "3"], id: "w1", root: ROOT, cwd: "/work/target", session: "factory" });
+		assert.equal(job([SCRIPT, "w1"], {}).cwd, process.cwd());
 		assert.equal(job([SCRIPT, "w1"], { FACTORY_HC_SESSION: "x" }).session, "x");
 	});
 
@@ -34,11 +35,11 @@ describe("worker-launch pure pieces", () => {
 		assert.ok(!flat.includes("tok-SECRET") && !flat.includes("FACTORY_LEAD"));
 	});
 
-	test("refusal wants FACTORY_GH_USER and names the way out", () => {
+	test("refusal only stops a bare GH_TOKEN and names the ways out", () => {
 		assert.equal(refusal({ FACTORY_GH_USER: "u" }), null);
 		assert.equal(refusal({ FACTORY_GH_USER: "u", GH_TOKEN: "t" }), null);
-		assert.match(refusal({ GH_TOKEN: "t" }), /hc get.*FACTORY_GH_USER.*FACTORY_NO_HC=1/);
-		assert.match(refusal({}), /FACTORY_GH_USER/);
+		assert.equal(refusal({}), null, "the worker resolves the checkout's default gh account in the core");
+		assert.match(refusal({ GH_TOKEN: "t" }), /hc get.*FACTORY_GH_USER.*default gh account.*FACTORY_NO_HC=1/);
 	});
 
 	test("route picks the app only for a space named after the session on the machine of that name", () => {
@@ -53,10 +54,10 @@ describe("worker-launch pure pieces", () => {
 	test("tab.new and hc run argument lists", () => {
 		const argv = ["/usr/bin/env", "FACTORY_NO_HC=1", SCRIPT, "w1"];
 		assert.deepEqual(tabNewArgs(j, "factory/spc3", argv), [
-			"do", "tab.new", "--space", "factory/spc3", "--name", "w1", "--folder", ROOT, "--argv", JSON.stringify(argv), "--focus", "false",
+			"do", "tab.new", "--space", "factory/spc3", "--name", "w1", "--folder", "/work/target", "--argv", JSON.stringify(argv), "--focus", "false",
 		]);
 		assert.deepEqual(hcRunArgs(j, argv), [
-			"run", "--bg", "--json", "--no-parent", "--cwd", ROOT, "--name", "w1", "--label", "factory=1", "--label", "factory_id=w1", "--", ...argv,
+			"run", "--bg", "--json", "--no-parent", "--cwd", "/work/target", "--name", "w1", "--label", "factory=1", "--label", "factory_id=w1", "--", ...argv,
 		]);
 	});
 });
@@ -79,21 +80,28 @@ describe("worker-launch env drift", () => {
 	});
 });
 
-// Nothing here has GH_TOKEN or FACTORY_GH_USER, so neither path gets past its own refusal and nothing starts.
+// Relaunch cases carry only a GH_TOKEN, which the relaunch refuses before it starts anything. In-place
+// cases carry nothing and a gh that fails, so they stop at the identity check.
 describe("factory-worker.sh guard", () => {
-	const HERE = /error: set GH_TOKEN or FACTORY_GH_USER\n$/;
-	const RELAUNCH = /factory-worker w1: set FACTORY_GH_USER=.*\n$/;
+	const HERE = /error: set GH_TOKEN or FACTORY_GH_USER, or sign in to gh for this checkout\n$/;
+	const RELAUNCH = /factory-worker w1: GH_TOKEN can't travel into the factory core/;
 	const home = join(tmp, "home");
+	const nogh = join(tmp, "nogh");
 	mkdirSync(home);
-	const run = (extra, id = "w1") => spawnSync(SCRIPT, [id], {
+	mkdirSync(nogh);
+	writeFileSync(join(nogh, "gh"), "#!/bin/sh\nexit 1\n");
+	chmodSync(join(nogh, "gh"), 0o755);
+	const run = (extra, id = "w1", cwd = ROOT) => spawnSync(SCRIPT, [id], {
 		encoding: "utf8",
-		env: { PATH: `${nodeDir}:/usr/bin:/bin`, HOME: home, ...extra },
+		cwd,
+		env: { PATH: `${nogh}:${nodeDir}:/usr/bin:/bin`, HOME: home, ...extra },
 	});
+	const tok = { GH_TOKEN: "t" };
 	const cases = [
-		["no HC_* relaunches", {}, RELAUNCH],
-		["another session's terminal relaunches", { HC_SESSION: "default", HC_TERMINAL_ID: "t5" }, RELAUNCH],
+		["no HC_* relaunches", tok, RELAUNCH],
+		["another session's terminal relaunches", { ...tok, HC_SESSION: "default", HC_TERMINAL_ID: "t5" }, RELAUNCH],
 		["a terminal of the factory core stays", { HC_SESSION: "factory", HC_TERMINAL_ID: "t5" }, HERE],
-		["HC_SESSION without a terminal relaunches", { HC_SESSION: "factory" }, RELAUNCH],
+		["HC_SESSION without a terminal relaunches", { ...tok, HC_SESSION: "factory" }, RELAUNCH],
 		["FACTORY_NO_HC=1 stays", { FACTORY_NO_HC: "1" }, HERE],
 	];
 	for (const [name, env, want] of cases) {
@@ -108,6 +116,14 @@ describe("factory-worker.sh guard", () => {
 		const r = run({}, "Bad ID");
 		assert.equal(r.status, 2);
 		assert.match(r.stderr, /factory id must match/);
+	});
+
+	test("outside a git checkout it exits 2 with a clear error", () => {
+		const dir = join(tmp, "not-git");
+		mkdirSync(dir);
+		const r = run(tok, "w1", dir);
+		assert.equal(r.status, 2);
+		assert.match(r.stderr, /error: run factory-worker\.sh from a git checkout of the repo to work on\n$/);
 	});
 });
 
@@ -131,15 +147,19 @@ esac`);
 	stub(join(fhome, "bin/hc"), `${logger("hc")}
 echo '{"address":"t3","name":"w1","state":"live"}'`);
 
-	const launch = (extra) => {
+	const target = join(tmp, "target");
+	mkdirSync(join(target, "sub/dir"), { recursive: true });
+	execFileSync("git", ["init", "-q", target], { env: { PATH: "/usr/bin:/bin", HOME: tmp } });
+	writeFileSync(join(target, "notes.md"), "be careful\n");
+
+	const launch = (extra, cwd = target) => {
 		rmSync(log, { force: true });
-		const r = spawnSync(SCRIPT, ["w1"], {
-			encoding: "utf8",
-			env: {
-				PATH: `${stubs}:${nodeDir}:/usr/bin:/bin`, HOME: tmp, FACTORY_HOME: fhome, STUB_LOG: log,
-				FACTORY_GH_USER: "u", GH_TOKEN: "tok-SECRET", ...extra,
-			},
-		});
+		const env = {
+			PATH: `${stubs}:${nodeDir}:/usr/bin:/bin`, HOME: tmp, FACTORY_HOME: fhome, STUB_LOG: log,
+			FACTORY_GH_USER: "u", GH_TOKEN: "tok-SECRET", ...extra,
+		};
+		for (const k of Object.keys(env)) if (env[k] === undefined) delete env[k];
+		const r = spawnSync(SCRIPT, ["w1"], { encoding: "utf8", cwd, env });
 		let calls = [];
 		try { calls = readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch {}
 		return { r, calls };
@@ -153,7 +173,7 @@ echo '{"address":"t3","name":"w1","state":"live"}'`);
 		assert.equal(tabs.length, 1);
 		assert.equal(flag(tabs[0], "--space"), "factory/spc7");
 		assert.equal(flag(tabs[0], "--name"), "w1");
-		assert.equal(flag(tabs[0], "--folder"), ROOT);
+		assert.equal(flag(tabs[0], "--folder"), target);
 		assert.equal(flag(tabs[0], "--focus"), "false");
 		const argv = flag(tabs[0], "--argv");
 		assert.ok(argv.includes("FACTORY_GH_USER=u") && argv.includes("FACTORY_NO_HC=1"));
@@ -172,6 +192,7 @@ echo '{"address":"t3","name":"w1","state":"live"}'`);
 		assert.equal(runs.length, 1);
 		const run = runs[0];
 		assert.deepEqual(run.slice(1, 5), ["run", "--bg", "--json", "--no-parent"]);
+		assert.equal(flag(run, "--cwd"), target);
 		assert.equal(flag(run, "--name"), "w1");
 		const labels = run.flatMap((a, i) => (a === "--label" ? [run[i + 1]] : []));
 		assert.deepEqual(labels, ["factory=1", "factory_id=w1"]);
@@ -186,6 +207,32 @@ echo '{"address":"t3","name":"w1","state":"live"}'`);
 		assert.equal(r.status, 0, r.stderr);
 		assert.match(r.stderr, /tab\.new failed \(x\)/);
 		assert.equal(calls.filter((c) => c[0] === "hc" && c[1] === "run").length, 1);
+	});
+
+	test("from a subdirectory of another repo, the core terminal starts in that repo's toplevel", () => {
+		const env = { FACTORY_GH_USER: undefined, GH_TOKEN: undefined, FACTORY_NOTES: "../../notes.md" };
+		const sub = join(target, "sub/dir");
+		const tab = launch(env, sub);
+		assert.equal(tab.r.status, 0, tab.r.stderr);
+		const t = tab.calls.find((c) => c[1] === "do");
+		assert.equal(flag(t, "--folder"), target);
+		const argv = JSON.parse(flag(t, "--argv"));
+		assert.ok(argv.includes(`FACTORY_NOTES=${join(target, "notes.md")}`), argv.join(" "));
+		assert.ok(!argv.some((a) => /^(GH_TOKEN|FACTORY_GH_USER)=/.test(a)));
+		const hc = launch({ ...env, STUB_LS: "fail" }, sub);
+		assert.equal(hc.r.status, 0, hc.r.stderr);
+		const run = hc.calls.find((c) => c[0] === "hc" && c[1] === "run");
+		assert.equal(flag(run, "--cwd"), target);
+		assert.ok(!JSON.stringify(run).includes("tok-SECRET"));
+	});
+
+	test("outside a git checkout it exits 2 before any stub is called", () => {
+		const dir = join(tmp, "plain");
+		mkdirSync(dir);
+		const { r, calls } = launch({}, dir);
+		assert.equal(r.status, 2);
+		assert.match(r.stderr, /run factory-worker\.sh from a git checkout/);
+		assert.deepEqual(calls, []);
 	});
 
 	test("a bare GH_TOKEN is refused before anything starts", () => {
