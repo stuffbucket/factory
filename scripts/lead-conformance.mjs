@@ -126,6 +126,7 @@ function loadEvent(rawPath, text, ok, via) {
 }
 
 const ENV_PREFIX = /^(?:\w+=(?:"[^"]*"|'[^']*'|\$\([^)]*\)|\S*)\s+)*/;
+const KEYWORD_PREFIX = /^(?:(?:[{!]|if|elif|then|else|do|while|until|time)\s+)*/;
 const READER = /^(?:cat|head|tail|bat|less|more|nl|sed\s+-n)\b/;
 const MUTATING = /^(?:sudo\s+)?(?:(?:rm|mv|cp|mkdir|touch|tee|chmod|ln|patch|truncate)\b|sed\s+-\w*i|pnpm\s+(?:install|add|remove|update)\b)/;
 const GIT_MUTATING = new Set(["add", "checkout", "switch", "rebase", "merge", "reset", "restore", "stash", "worktree", "cherry-pick", "apply", "am", "clean", "mv", "rm"]);
@@ -138,7 +139,7 @@ export function bashEvents(command, output, ok) {
   const events = [];
   let committed = false;
   for (const seg of segments(command)) {
-    const words = seg.blank.replace(ENV_PREFIX, "");
+    const words = seg.blank.replace(KEYWORD_PREFIX, "").replace(ENV_PREFIX, "");
     const git = /^git(?:\s+-[Cc]\s+\S+)*\s+([\w-]+)/.exec(words)?.[1];
     const gh = /^gh\s+pr\s+([\w-]+)/.exec(words)?.[1];
     if (git === "commit") {
@@ -165,7 +166,7 @@ export function bashEvents(command, output, ok) {
   return events;
 }
 
-/** Drops heredoc bodies and blanks quoted text before splitting on && || ; | newline, so text inside quotes never matches. */
+/** Drops heredoc bodies and blanks quoted text before splitting on && || ; | ( ) newline, so text inside quotes never matches. */
 function segments(command) {
   const text = command.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, "<<$2$3");
   let blank = "";
@@ -189,7 +190,7 @@ function segments(command) {
   }
   const out = [];
   let from = 0;
-  for (const m of [...blank.matchAll(/&&|\|\||[;|\n]/g), { index: blank.length, 0: "" }]) {
+  for (const m of [...blank.matchAll(/&&|\|\||[;|()\n]/g), { index: blank.length, 0: "" }]) {
     out.push({ raw: text.slice(from, m.index).trim(), blank: blank.slice(from, m.index).trim() });
     from = m.index + m[0].length;
   }
