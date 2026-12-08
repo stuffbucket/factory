@@ -16,7 +16,7 @@ A software factory built on **stock pi** (`@earendil-works/pi-coding-agent`). pi
 ```sh
 mise trust && mise install   # node + pnpm, pinned in mise.toml
 pnpm install
-bin/factory doctor                      # node, pi, gateway + models, VictoriaLogs/Metrics, hc
+bin/factory doctor                      # node, pi, gateway + models, VictoriaLogs/Metrics, hc, git auth
 bin/factory                             # interactive pi with the factory package, in any repo
 bin/factory --no-session -p "..."       # headless; all args pass through to pi
 ```
@@ -26,6 +26,12 @@ so it never writes `.pi/` into the repo you run it in. On each start it ensures 
 `settings.json` loads this package and defaults to `maximal/claude-opus-5-5-20260301`, and that
 `agent/agents` links to this repo's `agents/`, where the vendored subagent extension looks for
 user-scope agents. Models are named `maximal/<gateway model id>`.
+
+With `GH_TOKEN` set, `bin/factory` adds `GIT_CONFIG_*` entries to pi's environment so that git's only credential
+helper for `https://github.com` is `gh auth git-credential`, which answers with `GH_TOKEN`. An empty entry drops
+the helpers from your git config for github.com, such as the keychain or per-account helpers. No git config file
+is changed, and other hosts and ssh remotes keep your setup. Without `GH_TOKEN`, git uses your own helpers and
+`bin/factory doctor` warns.
 
 Working on this repo with plain `pnpm exec pi`: `.pi/settings.json` loads this package from `..` once the
 project is trusted (`/trust`, or `-a` for one run).

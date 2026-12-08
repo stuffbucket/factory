@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { adhocRun, agentDir, buildLaunch, DEFAULT_MODEL, ensureAgentDir, factoryHome, findPi, mergeSettings, ROOT } from "./launcher.mjs";
+import { adhocRun, agentDir, buildLaunch, DEFAULT_MODEL, ensureAgentDir, factoryHome, findPi, ghCredentialEnv, mergeSettings, ROOT } from "./launcher.mjs";
 import { versionAtLeast } from "./doctor.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "factory-launcher-"));
@@ -41,6 +42,61 @@ describe("launcher", () => {
 		assert.equal(buildLaunch([], { FACTORY_RUN: " " }, pi, now, "/work/w").env.FACTORY_RUN, "w-20260304T050607Z");
 		assert.equal(buildLaunch([], { FACTORY_RUN: "r-1" }, pi, now, "/work/w").env.FACTORY_RUN, "r-1");
 		assert.equal("FACTORY_ID" in buildLaunch([], {}, pi, now, "/work/w").env, false);
+	});
+
+	test("ghCredentialEnv is empty without a GH_TOKEN", () => {
+		assert.deepEqual(ghCredentialEnv({}), {});
+		assert.deepEqual(ghCredentialEnv({ GH_TOKEN: " " }), {});
+	});
+
+	test("ghCredentialEnv resets then sets the gh helper for github.com after the caller's entries", () => {
+		const key = "credential.https://github.com.helper";
+		assert.deepEqual(ghCredentialEnv({ GH_TOKEN: "t" }), {
+			GIT_CONFIG_COUNT: "2",
+			GIT_CONFIG_KEY_0: key,
+			GIT_CONFIG_VALUE_0: "",
+			GIT_CONFIG_KEY_1: key,
+			GIT_CONFIG_VALUE_1: "!gh auth git-credential",
+		});
+		const overlay = ghCredentialEnv({ GH_TOKEN: "t", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "a.b", GIT_CONFIG_VALUE_0: "c" });
+		assert.equal(overlay.GIT_CONFIG_COUNT, "3");
+		assert.equal(overlay.GIT_CONFIG_KEY_1, key);
+		assert.equal(overlay.GIT_CONFIG_VALUE_1, "");
+		assert.equal(overlay.GIT_CONFIG_KEY_2, key);
+		assert.equal(overlay.GIT_CONFIG_VALUE_2, "!gh auth git-credential");
+		assert.equal("GIT_CONFIG_KEY_0" in overlay, false);
+	});
+
+	test("ghCredentialEnv leaves a malformed GIT_CONFIG_COUNT alone so git refuses to run", () => {
+		for (const bad of ["x", "-1", "1.5", ""]) assert.deepEqual(ghCredentialEnv({ GH_TOKEN: "t", GIT_CONFIG_COUNT: bad }), {}, JSON.stringify(bad));
+	});
+
+	test("buildLaunch appends the gh credential entries only when GH_TOKEN is set", () => {
+		const pi = { cli: "/pi/cli.js" };
+		const withToken = buildLaunch([], { GH_TOKEN: "t", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "a.b", GIT_CONFIG_VALUE_0: "c" }, pi).env;
+		assert.equal(withToken.GIT_CONFIG_KEY_0, "a.b");
+		assert.equal(withToken.GIT_CONFIG_COUNT, "3");
+		assert.equal("GIT_CONFIG_COUNT" in buildLaunch([], {}, pi).env, false);
+	});
+
+	test("git asks only gh for github.com credentials, and other hosts keep the repo's helpers", () => {
+		const dir = join(tmp, "git-auth");
+		const bin = join(dir, "bin");
+		const repo = join(dir, "repo");
+		mkdirSync(bin, { recursive: true });
+		writeFileSync(join(bin, "gh"), '#!/bin/sh\n[ "$1 $2 $3" = "auth git-credential get" ] && printf "username=x-access-token\\npassword=%s\\n" "$GH_TOKEN"\n');
+		chmodSync(join(bin, "gh"), 0o755);
+		const base = { PATH: `${bin}:${process.env.PATH}`, HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0" };
+		execFileSync("git", ["init", "-q", repo], { env: base });
+		execFileSync("git", ["-C", repo, "config", "credential.helper", "!f() { echo username=u; echo password=stale; }; f"], { env: base });
+		const fill = (host, env) =>
+			execFileSync("git", ["credential", "fill"], { cwd: repo, env, input: `protocol=https\nhost=${host}\n\n`, encoding: "utf8" });
+		const env = { ...base, GH_TOKEN: "tok" };
+		Object.assign(env, ghCredentialEnv(env));
+		const github = fill("github.com", env);
+		assert.match(github, /^password=tok$/m);
+		assert.doesNotMatch(github, /stale/);
+		assert.match(fill("gitlab.com", env), /^password=stale$/m);
 	});
 
 	test("findPi resolves the pinned local pi", () => {
