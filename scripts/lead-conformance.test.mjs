@@ -47,6 +47,8 @@ const sh = (command, out = "") => ["call", "bash", { command }, out];
 const say = (text) => ["say", text];
 const edit = (path, newText = "x") => ["call", "edit", { path, edits: [{ oldText: "a", newText }] }, "ok"];
 const sub = (args) => ["call", "subagent", args, "done"];
+const BLOCKED_PR = ["call", "bash", { command: "gh pr create --title t" }, 'a pull request for branch "x" already exists', { isError: true }];
+const BLOCKED_COMMIT = ["call", "bash", { command: "git commit -m x" }, "pre-commit hook rejected the commit", { isError: true }];
 const STAT = (files, ins, del = 0) => `[b 1a2b3c4] msg\n ${files} file${files > 1 ? "s" : ""} changed, ${ins} insertions(+), ${del} deletions(-)\n`;
 const commit = (out = STAT(3, 52, 4)) => sh('git add -A && git commit -m "feat: x"', out);
 const verdict = (id, steps, over = {}) => {
@@ -79,6 +81,28 @@ const REAL_CHECKLIST = [
   "**Reply:** what you built, what you chose and why, and open decisions. Use tables for design alternatives.",
 ].join("\n");
 const withoutStep2 = (text) => text.split("\n").filter((l) => !l.startsWith("- [ ] 2.")).join("\n");
+
+const LETTERED_CHECKLIST = [
+  "0. Read lead-mode Principles section in full (done)",
+  "1. Claim issue via swarm_claim (done: #59)",
+  "2. Read issue + AGENTS.md (done)",
+  "3. Create worktree + pnpm install (done)",
+  "F1. `how` over the affected subsystem (done: opus explainer)",
+  "F2. architect skipped: issue states shape is decided; single ~40-line script, no design alternatives to compare",
+  "F3a. Blocking first steps: data shape named (RunRow); reuse factoryHome from launcher.mjs",
+  "F3b. Independent workstreams: n/a: one script + one test file, coupled",
+  "F3c. Shared mutable state: n/a: read-only over FACTORY_HOME; tests use their own mkdtemp dir",
+  "F3d. Smallest safe decomposition: one fast worker owns script+test (coupled, tiny)",
+  "F4. Delegate code-writing to `fast` subagent; review diff",
+  "F5. Verify on matching surface (node --test + script against temp FACTORY_HOME)",
+  "F6. Rebase into small ordered commits",
+  "F7. interrogate skipped: design not contested (issue fixes shape)",
+  "F8. Run Opening a PR (draft, risk: needs-human, no auto-merge, gh credential push)",
+  "deslop before commit",
+  "loop-on-ci after PR",
+  "swarm_release + worktree remove",
+  "Final report",
+].join("\n");
 
 test("parse: header, session name, end time", () => {
   const t = trace([say("hi")]);
@@ -175,8 +199,29 @@ const segmentCases = [
   ["cat of a skill is a load", "cat skills/deslop/SKILL.md | head -20", ["skill"]],
   ["sed -n of a playbook is a load", "sed -n '1,40p' skills/lead-mode/playbooks/feature.md", ["playbook"]],
   ["grep of a skill is not a load", "grep -n x skills/deslop/SKILL.md", []],
+  ["a subshell group opens the commit (#56)", 'cd /tmp/x && git add README.md && (git commit -m "msg" 2>&1 || echo "COMMIT_FAILED")', ["mutate", "commit"]],
 ];
 for (const [name, command, kinds] of segmentCases) test(`bash segmentation: ${name}`, () => assert.deepEqual(kindsOf(command), kinds));
+
+const shell = (command) => bashEvents(command, "", true);
+const skillNames = (command) => shell(command).filter((e) => e.kind === "skill").map((e) => e.name);
+test("bash: a cd before a reader resolves the path against it (#45)", () => {
+  assert.deepEqual(skillNames("cd skills && sed -n 1,60p how/SKILL.md"), ["how"]);
+  assert.deepEqual(skillNames("cd skills && cat how/SKILL.md"), ["how"]);
+  assert.deepEqual(skillNames("cd /r/skills && cat how/SKILL.md"), ["how"]);
+  assert.deepEqual(skillNames("cd $X && cat how/SKILL.md"), []);
+  assert.deepEqual(skillNames("cd /x && cd /r/skills && cat how/SKILL.md"), ["how"]);
+});
+
+test("bash: a plain NAME=value assignment is expanded in later segments", () => {
+  assert.deepEqual(skillNames("L=/r/skills; cat $L/how/SKILL.md; cat ${L}/architect/SKILL.md | head -80"), ["how", "architect"]);
+  const play = shell("cd /x && pnpm install 2>&1 | tail -3; L=/r/skills; cat $L/lead-mode/playbooks/feature.md").filter((e) => e.kind === "playbook");
+  assert.deepEqual(play.map((e) => e.file), ["feature.md"]);
+  assert.deepEqual(skillNames('L="/r/skills"; cat $L/how/SKILL.md'), ["how"]);
+  assert.deepEqual(skillNames("L=$(pwd); cat $L/how/SKILL.md"), []);
+  assert.deepEqual(skillNames("L=/r/skills; L=$(pwd); cat $L/how/SKILL.md"), []);
+  assert.deepEqual(skillNames("cat $L/how/SKILL.md"), []);
+});
 
 test("bash: pr-create takes the PR number from the output and the body from the raw command", () => {
   const command = 'gh pr create --title t --body "$(cat <<\'EOF\'\n## Summary\nKept `a.ts` small.\nEOF\n)"';
@@ -205,6 +250,8 @@ const ruleCases = [
   ["R2 fail with a bespoke plan", "R2", [read("skills/lead-mode/playbooks/feature.md", FEATURE), say("- [ ] 1. Run `how`.\n- [ ] 2. Write the code.\n- [ ] 3. Test it.")], "fail", /step 2 \(architect\)/],
   ["R2 pass with a reasoned skip", "R2", [read("skills/lead-mode/playbooks/feature.md", FEATURE), say(withoutStep2(REAL_CHECKLIST).replace("- [ ] 3.", "- [ ] 2. skip: one-file change\n- [ ] 3."))], "pass"],
   ["R2 fail when the skip has no reason", "R2", [read("skills/lead-mode/playbooks/feature.md", FEATURE), say(withoutStep2(REAL_CHECKLIST).replace("- [ ] 3.", "- [ ] 2. skip:\n- [ ] 3."))], "fail"],
+  ["R2 pass with letter-prefixed labels", "R2", [read("skills/lead-mode/playbooks/feature.md", FEATURE), say(LETTERED_CHECKLIST)], "pass"],
+  ["R2 fail when a letter-prefixed list drops a step", "R2", [read("skills/lead-mode/playbooks/feature.md", FEATURE), say(LETTERED_CHECKLIST.replace(/^F2\..*\n/m, ""))], "fail", /step 2 \(architect\)/],
   ["R2 ignores a checklist written before the read", "R2", [say(REAL_CHECKLIST), read("skills/lead-mode/playbooks/feature.md", FEATURE)], "fail"],
   ["R2 uses the file when the result has no steps", "R2", [read("skills/lead-mode/playbooks/feature.md", "(truncated)"), say(REAL_CHECKLIST)], "pass"],
   ["R3 n/a with nothing changed", "R3", [skill("lead-mode"), sub({ agent: "fast", task: "x" })], "n/a"],
@@ -221,6 +268,8 @@ const ruleCases = [
   ["R3 PR size wins over commit stats", "R3", [skill("how"), commit(STAT(1, 5, 1))], "fail", /7 files, 268 lines/, { prSize: { files: 7, lines: 268 } }],
   ["R3 PR size below threshold is n/a", "R3", [commit()], "n/a", /below/, { prSize: { files: 1, lines: 3 } }],
   ["R3 a failed commit is not a commit", "R3", [["call", "bash", { command: "git commit -m x" }, "hook rejected", { isError: true }]], "n/a"],
+  ["R3 a blocked commit, then how, then the commit passes", "R3", [BLOCKED_COMMIT, skill("how"), skill("architect"), commit()], "pass"],
+  ["R3 a blocked commit is not a ship, so how after it still counts", "R3", [BLOCKED_COMMIT, skill("how")], "pass", undefined, { prSize: { files: 1, lines: 25 } }],
   ["R3 counts the lead's own edits", "R3", [edit("a.ts"), edit("b.ts")], "fail", /2 files/],
   ["R4 pass", "R4", [skill("deslop"), commit()], "pass"],
   ["R4 fail", "R4", [commit()], "fail"],
@@ -229,6 +278,8 @@ const ruleCases = [
   ["R5 pass", "R5", [skill("unslop"), sh("gh pr create --title t", "example/factory/pull/7")], "pass"],
   ["R5 fail", "R5", [sh("gh pr create --title t", "example/factory/pull/7")], "fail"],
   ["R5 n/a", "R5", [say("no pr")], "n/a"],
+  ["R5 pass when unslop is read after a blocked gh pr create", "R5", [BLOCKED_PR, skill("unslop"), sh("gh pr create --title t", "example/factory/pull/7")], "pass"],
+  ["R6 n/a when the only gh pr create was blocked", "R6", [BLOCKED_PR, sh("gh pr checks 7")], "n/a"],
   ["R6 pass", "R6", [sh("gh pr create", "pull/7"), sh("gh pr checks 7 --watch")], "pass"],
   ["R6 pass with the push before the PR", "R6", [sh("git push && gh pr create", "pull/7"), sh("gh pr checks 7")], "pass"],
   ["R6 fail, never checked", "R6", [sh("gh pr create", "pull/7")], "fail", /never checked/],
@@ -314,6 +365,8 @@ test("R2 helpers: steps, anchors and checklist items", () => {
   assert.equal(items.find((i) => i.n === 4).text.includes("Commit liberally."), true);
   assert.deepEqual(coveredSteps(steps, REAL_CHECKLIST), { covered: [1, 2, 3, 4, 5, 6, 7, 8], missing: [] });
   assert.deepEqual(coveredSteps(steps, withoutStep2(REAL_CHECKLIST)).missing.map((s) => s.n), [2]);
+  assert.deepEqual(checklistItems("F1. a\nB2) b\nF3a. c\nx. d").map((i) => i.n), [1, 2, 3]);
+  assert.deepEqual(coveredSteps(steps, "4. Delegate code-writing to `fast` subagent; review diff").covered, [4]);
 });
 
 test("R3 size is the max of commit stats and edits, files by the largest stat", () => {
