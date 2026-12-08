@@ -21,11 +21,17 @@ bin/factory                             # interactive pi with the factory packag
 bin/factory --no-session -p "..."       # headless; all args pass through to pi
 ```
 
-`bin/factory` runs the pinned local pi with `PI_CODING_AGENT_DIR=${FACTORY_HOME:-~/.local/state/factory}/agent`,
-so it never writes `.pi/` into the repo you run it in. On each start it ensures that agent dir's
-`settings.json` loads this package and defaults to `maximal/claude-opus-5-5-20260301`, and that
-`agent/agents` links to this repo's `agents/`, where the vendored subagent extension looks for
-user-scope agents. Models are named `maximal/<gateway model id>`.
+`bin/factory` runs the pinned local pi with `PI_CODING_AGENT_DIR=${FACTORY_HOME:-~/.local/state/factory}/checkouts/<key>`,
+an agent dir that belongs to the checkout it runs from (`<key>` is the directory name plus a hash of the path). It never
+writes `.pi/` into the repo you run it in. On each start it ensures that dir's `settings.json` loads this checkout's
+package and defaults to `maximal/claude-opus-5-5-20260301`, and that its `agents` links to this checkout's `agents/`,
+where the vendored subagent extension looks for user-scope agents. Only launches from the same checkout write it, so
+factories running from other checkouts can't change which package or agents a session and its subagents load.
+Models are named `maximal/<gateway model id>`.
+
+Trust decisions, `auth.json` and sessions stay in `${FACTORY_HOME:-~/.local/state/factory}/agent` and are linked into
+every checkout's dir, so `/trust`, `-c` and `-r` work across checkouts. Settings are per checkout. A checkout's first
+start copies them from `agent/settings.json`.
 
 With `GH_TOKEN` set, `bin/factory` adds `GIT_CONFIG_*` entries to pi's environment so that git's only credential
 helper for `https://github.com` is `gh auth git-credential`, which answers with `GH_TOKEN`. An empty entry drops
@@ -33,7 +39,7 @@ the helpers from your git config for github.com, such as the keychain or per-acc
 is changed, and other hosts and ssh remotes keep your setup. Without `GH_TOKEN`, git uses your own helpers and
 `bin/factory doctor` warns.
 
-Working on this repo with plain `pnpm exec pi`: `.pi/settings.json` loads this package from `..` once the
-project is trusted (`/trust`, or `-a` for one run).
+Work on this repo with `bin/factory` too. Plain `pnpm exec pi` doesn't load the package. The checkout's agent dir is
+the only place that names it, so a pi process never loads two copies.
 
 See `AGENTS.md` for how work is done here.
