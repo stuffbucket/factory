@@ -1,9 +1,12 @@
 /**
- * `factory` launcher: runs the locally installed stock pi with factory's package loaded, using a
- * factory-owned agent dir so it works in any repo without writing `.pi/` into it.
+ * `factory` launcher: runs the locally installed stock pi with factory's package loaded. Each checkout gets its
+ * own agent dir (`$FACTORY_HOME/checkouts/<key>`), the only place that names the package, so it works in any repo
+ * without writing `.pi/` there and launches from other checkouts can't change what this one loads. User state
+ * (auth, trust, sessions) stays in `$FACTORY_HOME/agent` and is linked in.
  */
 import { spawn } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,7 +17,20 @@ export const DEFAULT_MODEL = "claude-opus-5-5-20260301";
 const PI_PACKAGE = "@earendil-works/pi-coding-agent";
 
 export const factoryHome = (env = process.env) => env.FACTORY_HOME || join(homedir(), ".local", "state", "factory");
-export const agentDir = (env = process.env) => join(factoryHome(env), "agent");
+/** Shared user state, the dir every launch used before there was one per checkout. */
+export const sharedDir = (env = process.env) => join(factoryHome(env), "agent");
+
+/** A readable, collision-free directory name for a checkout: its basename plus a hash of its full path. */
+export function checkoutKey(root) {
+	const label = basename(root)
+		.replace(/[^A-Za-z0-9._-]+/g, "-")
+		.replace(/^-+|-+$/g, "")
+		.slice(0, 32);
+	return `${label || "root"}-${createHash("sha256").update(root).digest("hex").slice(0, 12)}`;
+}
+
+/** PI_CODING_AGENT_DIR for one checkout. */
+export const agentDir = (env = process.env, root = ROOT) => join(factoryHome(env), "checkouts", checkoutKey(root));
 
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 const packageName = (dir) => {
@@ -37,42 +53,81 @@ export function findPi() {
 }
 
 /**
- * Fill factory defaults into agent-dir settings without overriding the user's choices. The package
- * entry points at this checkout; entries for other factory checkouts are dropped so the provider
- * and subagent tool are never registered twice.
+ * Settings for a checkout's agent dir the first time it is set up: the legacy shared settings, minus package
+ * entries that would register the factory package from somewhere other than this checkout. Those are other
+ * factory checkouts and paths that no longer exist. Later launches keep the checkout's own settings.
  */
+export function seedSettings(shared, root = ROOT) {
+	const settings = { ...shared };
+	if (!Array.isArray(settings.packages)) return settings;
+	const ours = packageName(root);
+	settings.packages = settings.packages.filter(
+		(p) => !(typeof p === "string" && isAbsolute(p) && (packageName(p) === ours || !existsSync(p))),
+	);
+	return settings;
+}
+
+/** Fill factory defaults into agent-dir settings without overriding the user's choices, and name this checkout's package. */
 export function mergeSettings(existing, root = ROOT) {
 	const settings = { ...existing };
 	settings.defaultProvider ??= DEFAULT_PROVIDER;
 	settings.defaultModel ??= DEFAULT_MODEL;
-	const ours = packageName(root);
-	const packages = (Array.isArray(settings.packages) ? settings.packages : []).filter(
-		(p) => !(typeof p === "string" && isAbsolute(p) && p !== root && packageName(p) === ours),
-	);
+	const packages = Array.isArray(settings.packages) ? [...settings.packages] : [];
 	if (!packages.includes(root)) packages.push(root);
 	settings.packages = packages;
 	return settings;
 }
 
-/** Ensure settings.json and the `agents` link exist. Returns warnings. */
+/**
+ * Make `link` a symlink to `target`. A real file or directory there is left alone with a warning, and so is a
+ * link a concurrent launch of the same checkout pointed elsewhere.
+ */
+function ensureLink(link, target, warnings, note = "") {
+	const warn = () => warnings.push(`${link} is not a link to ${target}${note}`);
+	const stat = lstatSync(link, { throwIfNoEntry: false });
+	if (stat && !stat.isSymbolicLink()) return warn();
+	if (stat && readlinkSync(link) === target) return;
+	if (stat) unlinkSync(link);
+	try {
+		symlinkSync(target, link);
+	} catch (err) {
+		if (err.code !== "EEXIST") throw err;
+		if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() && readlinkSync(link) === target) return;
+		warn();
+	}
+}
+
+/** Names this checkout's agent dir owns instead of sharing. */
+const OWNED = new Set(["settings.json", "agents", "models-store.json"]);
+/** Shared state pi creates through the links when the shared dir lacks it. */
+const ALWAYS_SHARED = ["trust.json", "auth.json", "sessions"];
+
+/**
+ * Set up this checkout's agent dir (settings.json, the `agents` link, links to the shared user state). Only
+ * launches from this checkout write it. Returns warnings.
+ */
 export function ensureAgentDir(env = process.env, root = ROOT) {
-	const dir = agentDir(env);
+	const shared = sharedDir(env);
+	const dir = agentDir(env, root);
 	const warnings = [];
+	mkdirSync(join(shared, "sessions"), { recursive: true });
 	mkdirSync(dir, { recursive: true });
 
-	const settingsFile = join(dir, "settings.json");
-	const before = existsSync(settingsFile) ? readFileSync(settingsFile, "utf8") : "{}";
-	const after = `${JSON.stringify(mergeSettings(JSON.parse(before), root), null, 2)}\n`;
-	if (after !== before) writeFileSync(settingsFile, after);
+	ensureLink(join(dir, "agents"), join(root, "agents"), warnings, "; factory agents are not loaded");
+	const names = new Set([...ALWAYS_SHARED, ...readdirSync(shared)]);
+	for (const name of names) {
+		if (!OWNED.has(name) && !name.endsWith(".lock")) ensureLink(join(dir, name), join(shared, name), warnings);
+	}
 
-	const link = join(dir, "agents");
-	const target = join(root, "agents");
-	const stat = lstatSync(link, { throwIfNoEntry: false });
-	if (stat && !stat.isSymbolicLink()) {
-		warnings.push(`${link} is not a link to ${target}; factory agents are not loaded`);
-	} else if (!stat || readlinkSync(link) !== target) {
-		if (stat) unlinkSync(link);
-		symlinkSync(target, link, "dir");
+	const file = join(dir, "settings.json");
+	const sharedFile = join(shared, "settings.json");
+	const before = existsSync(file) ? readFileSync(file, "utf8") : undefined;
+	const current = before !== undefined ? JSON.parse(before) : seedSettings(existsSync(sharedFile) ? readJson(sharedFile) : {}, root);
+	const after = `${JSON.stringify(mergeSettings(current, root), null, 2)}\n`;
+	if (after !== before) {
+		const tmp = `${file}.${process.pid}.tmp`;
+		writeFileSync(tmp, after);
+		renameSync(tmp, file);
 	}
 	return warnings;
 }
