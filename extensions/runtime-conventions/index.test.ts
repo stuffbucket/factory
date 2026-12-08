@@ -29,7 +29,7 @@ const realSkills = () => loadSkillsFromDir({ dir: fileURLToPath(new URL("skills"
 const LEAD_RULES = [
 	"- Read lead-mode, then its Principles section, before anything else.",
 	"- Match a playbook, read its file (`playbooks/feature.md`, `bug-fix.md`, …) and copy its steps into the todo list, with the `checklist` tool if loaded, else a markdown checklist.",
-	"- Use `architect` for code that crosses a function boundary, and `how` for nontrivial changes.",
+	"- Use `architect` for code that crosses a function boundary, and `how` for nontrivial changes. A written `how` skip does not count.",
 	"- Run `deslop` before commit, `unslop` on prose, and `loop-on-ci` after opening a PR.",
 	"- Spawn subagents as `lead-agent`, `fast` or `opus` as each step says.",
 	"- Cite in the PR the principles that drove real decisions.",
