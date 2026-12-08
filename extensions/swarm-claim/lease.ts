@@ -58,19 +58,24 @@ export class LeaseStore {
     return { ...(JSON.parse(json) as LeaseRecord), sha };
   }
 
-  /** Claim `key` for `owner`. Returns null if another owner holds an unexpired lease or wins the race. */
+  /**
+   * Claim `key` for `owner`. An unexpired lease of the same owner is renewed (a crash restart);
+   * an expired one, whoever held it, is acquired fresh with the next epoch.
+   * Returns null if another owner holds an unexpired lease or wins the race.
+   */
   async acquire(key: string, owner: string): Promise<Lease | null> {
     const cur = await this.read(key);
     const now = this.now();
-    if (cur && cur.owner === owner) {
+    const live = cur !== null && !this.isExpired(cur, now);
+    if (live && cur.owner === owner) {
       try {
-        return await this.renew(cur); // re-adopt our own lease after a restart
+        return await this.renew(cur);
       } catch (e) {
         if (e instanceof LeaseLostError) return null;
         throw e;
       }
     }
-    if (cur && !this.isExpired(cur, now)) return null;
+    if (live) return null;
     const iso = (t: number) => new Date(t).toISOString();
     const rec: LeaseRecord = {
       key, owner, state: "held", acquiredAt: iso(now), expiresAt: iso(now + this.ttlMs), epoch: (cur?.epoch ?? 0) + 1,

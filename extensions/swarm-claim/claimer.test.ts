@@ -43,7 +43,7 @@ test("two factories claiming concurrently split the queue with no double claim",
   const keys = got.map((l) => l?.key).sort();
   assert.deepEqual(keys, ["issue-1", "issue-2", "issue-3", "issue-4"]);
   assert.equal(a.held.size + b.held.size, 4);
-  assert.equal(await a.claim(), null);
+  assert.ok(a.held.has(Number((await a.claim())?.key.slice("issue-".length)))); // none free: one a already holds
 });
 
 test("an explicit issue held by another factory is refused", async () => {
