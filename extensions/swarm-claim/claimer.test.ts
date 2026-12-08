@@ -91,12 +91,15 @@ test("leaseStore keeps a private bare repo pointing at the checkout's origin", (
   const work = join(root, "work");
   execFileSync("git", ["init", "-q", work]);
   execFileSync("git", ["-C", work, "remote", "add", "origin", "https://example.invalid/o/r.git"]);
-  const store = leaseStore(work, "fa", { FACTORY_HOME: root, GH_TOKEN: "t" });
+  const env = { FACTORY_HOME: root };
+  const store = leaseStore(work, "fa", env);
   assert.match(store.cwd, /swarm\/fa\/https_example.invalid_o_r.git$/);
-  const config = readFileSync(join(store.cwd, "config"), "utf8");
-  assert.match(config, /url = https:\/\/example.invalid\/o\/r.git/);
-  assert.match(config, /GH_TOKEN/);
-  assert.doesNotMatch(config, /password=t\b/);
+  const config = () => readFileSync(join(store.cwd, "config"), "utf8");
+  assert.match(config(), /url = https:\/\/example.invalid\/o\/r.git/);
+  execFileSync("git", ["-C", store.cwd, "config", "--add", "credential.helper",
+    '!f() { printf "password=%s\\n" "$GH_TOKEN"; }; f']);
+  leaseStore(work, "fa", env);
+  assert.doesNotMatch(config(), /credential/);
 });
 
 // Live GitHub: claim and release a throwaway issue number on stuffbucket/factory. Skipped without auth (CI).
