@@ -261,12 +261,12 @@ const norm = (s) => s.toLowerCase().replace(/[-_]/g, " ").replace(/\s+/g, " ").t
 const STOP = new Set(["with", "your", "using", "that", "this", "into", "over", "their", "them", "each", "when", "than", "then", "also", "only", "does", "have", "like", "such", "some"]);
 const stems = (s) => [...new Set(norm(s).split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w)).map((w) => w.slice(0, STEM)))];
 
-/** Numbered steps of a playbook. Anchors are the code and bold spans of the first sentence, minus parenthesized defaults. */
+/** Numbered steps of a playbook. Anchors (code and bold spans) and words come from the first sentence minus parenthesized text. */
 export function stepsOf(markdown) {
   return [...markdown.matchAll(/^(\d+)\.\s+(.+)$/gm)].map(([, n, line]) => {
     const key = /^.*?[.!?](?=\s|$)/.exec(line)?.[0] ?? line;
     const anchors = [...key.replace(/\([^)]*\)/g, "").matchAll(/`([^`]+)`|\*\*([^*]+)\*\*/g)].map((m) => norm(m[1] ?? m[2]));
-    return { n: Number(n), line, key, anchors, words: stems(key.replace(/[`*]/g, "")) };
+    return { n: Number(n), line, key, anchors, words: stems(key.replace(/\([^)]*\)/g, "").replace(/[`*]/g, "")) };
   });
 }
 
@@ -275,7 +275,7 @@ export function checklistItems(text) {
   const lines = text.split("\n");
   const items = [];
   lines.forEach((line, i) => {
-    const m = /^(\s*)(?:[-*]\s*(?:\[[ xX]\]\s*)?)?(\d+)[.)]\s/.exec(line) ?? /^(\s*)[-*]\s*\[[ xX]\]/.exec(line);
+    const m = /^(\s*)(?:[-*]\s*(?:\[[ xX]\]\s*)?)?[A-Za-z]?(\d+)[a-z]?[.)]\s/.exec(line) ?? /^(\s*)[-*]\s*\[[ xX]\]/.exec(line);
     if (!m) return;
     const body = [line];
     for (let j = i + 1; j < lines.length; j++) {

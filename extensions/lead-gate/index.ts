@@ -31,6 +31,7 @@ export function leadGate(pi: ExtensionAPI, opts: LeadGateOptions = {}): void {
 
   const advice = (ruleId: string, trace: ReturnType<typeof traceOf>, c: ReturnType<typeof loadContext>): string => {
     if (ruleId === "R5") return `Read ${join(root, "skills/unslop/SKILL.md")} with the read tool, apply it to the PR body, then run gh pr create again.`;
+    if (ruleId !== "R2") return "";
     const gap = playbookGap(trace, c);
     if (!gap) return "";
     return [
