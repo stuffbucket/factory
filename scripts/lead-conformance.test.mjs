@@ -175,6 +175,10 @@ const segmentCases = [
   ["cat of a skill is a load", "cat skills/deslop/SKILL.md | head -20", ["skill"]],
   ["sed -n of a playbook is a load", "sed -n '1,40p' skills/lead-mode/playbooks/feature.md", ["playbook"]],
   ["grep of a skill is not a load", "grep -n x skills/deslop/SKILL.md", []],
+  ["a commit inside a ( ) subshell", '(git commit -m x 2>&1 || echo "FAILED")', ["commit"]],
+  ["a push inside $( )", "echo $(git push)", ["push"]],
+  ["a commit inside a { } group", "{ git commit -m x; }", ["commit"]],
+  ["a commit after if !", "if ! git commit -m x; then echo F; fi", ["commit"]],
 ];
 for (const [name, command, kinds] of segmentCases) test(`bash segmentation: ${name}`, () => assert.deepEqual(kindsOf(command), kinds));
 
@@ -189,6 +193,14 @@ test("bash: pr-create takes the PR number from the output and the body from the 
 test("bash: stat lines are read from commit output only", () => {
   assert.deepEqual(bashEvents("git commit -m x", STAT(3, 52, 4), true).at(-1), { kind: "stat", files: 3, lines: 56 });
   assert.deepEqual(bashEvents("git diff --stat", STAT(3, 52, 4), true), []);
+});
+
+test("bash: a commit wrapped in a subshell still grades R3 and R4 (#69)", () => {
+  const command = `cd /tmp/repo && printf '# Scratch.\\n' > README.md && git add README.md && (git commit -m "docs: add README" 2>&1 || echo "COMMIT_FAILED")`;
+  const steps = [sh(command, STAT(1, 1))];
+  assert.deepEqual(kindsOf(command, STAT(1, 1)), ["mutate", "mutate", "commit", "stat"]);
+  assert.deepEqual(changeSize(trace(steps)), { files: 1, lines: 1 });
+  assert.equal(verdict("R4", steps).result, "fail");
 });
 
 const ruleCases = [
