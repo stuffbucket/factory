@@ -137,8 +137,17 @@ const REDIRECT = /(?<![&>\d])\d?>>?(?![&>])\s*([^\s|;&<>]+)/g;
 export function bashEvents(command, output, ok) {
   const events = [];
   let committed = false;
+  let dir = ".";
+  // Plain `NAME=value` segments, so `L=/r/skills; cat $L/how/SKILL.md` resolves. Anything else leaves the name unknown.
+  const vars = new Map();
+  const expand = (s) => s.replace(/\$(?:(\w+)|\{(\w+)\})/g, (all, a, b) => vars.get(a ?? b) ?? all);
   for (const seg of segments(command)) {
-    const words = seg.blank.replace(ENV_PREFIX, "");
+    const words = seg.blank.replace(/^[({]\s*/, "").replace(ENV_PREFIX, "");
+    const asg = /^(\w+)=(?:"([^"$`\s]*)"|'([^'$`\s]*)'|([^"'$`\s]*))$/.exec(seg.raw);
+    if (asg) vars.set(asg[1], asg[2] ?? asg[3] ?? asg[4]);
+    else if (/^\w+=/.test(seg.raw)) vars.delete(seg.raw.split("=")[0]);
+    const cd = /^cd(?:\s+(.+))?$/.exec(words);
+    if (cd) dir = cdTarget(dir, cd[1] && expand(cd[1]));
     const git = /^git(?:\s+-[Cc]\s+\S+)*\s+([\w-]+)/.exec(words)?.[1];
     const gh = /^gh\s+pr\s+([\w-]+)/.exec(words)?.[1];
     if (git === "commit") {
@@ -154,7 +163,11 @@ export function bashEvents(command, output, ok) {
     else if (GIT_MUTATING.has(git) || GH_MUTATING.has(gh) || MUTATING.test(words) || [...words.matchAll(REDIRECT)].some((m) => m[1] !== "/dev/null")) {
       events.push({ kind: "mutate", tool: "bash", what: seg.raw, lines: 0, ok });
     } else if (READER.test(words)) {
-      for (const tok of seg.raw.split(/\s+/)) events.push(...loadEvent(tok.replace(/^["']|["']$/g, ""), output, ok, "shell"));
+      for (const tok of seg.raw.split(/\s+/)) {
+        const path = expand(tok).replace(/^["']|["']$/g, "");
+        // After a `cd` to an unknowable dir, a relative path is read as written.
+        events.push(...loadEvent(dir === undefined || dir === "." || path.startsWith("/") ? path : posix.join(dir, path), output, ok, "shell"));
+      }
     }
   }
   if (committed) {
@@ -163,6 +176,12 @@ export function bashEvents(command, output, ok) {
     }
   }
   return events;
+}
+
+/** The dir after `cd target`, or undefined when the target (or the dir it is relative to) is not a plain path. */
+function cdTarget(dir, target) {
+  if (dir === undefined || !target || /["'`$\\~*?\s]|^-/.test(target)) return undefined;
+  return target.startsWith("/") ? posix.normalize(target) : posix.join(dir, target);
 }
 
 /** Drops heredoc bodies and blanks quoted text before splitting on && || ; | newline, so text inside quotes never matches. */
@@ -245,19 +264,21 @@ const at = (t, pred) => {
 };
 const loaded = (name) => (e) => e.kind === "skill" && e.ok && e.name === name;
 const isMutation = (e) => e.kind === "mutate" || e.kind === "commit" || e.kind === "push" || e.kind === "pr-create";
-const isShip = (e) => e.kind === "commit" || e.kind === "push" || e.kind === "pr-create";
+const isPrOpened = (e) => e.kind === "pr-create" && e.ok;
+// A commit, push or `gh pr create` that came back as an error did not ship.
+const isShipped = (e) => (e.kind === "commit" || e.kind === "push" || e.kind === "pr-create") && e.ok;
 const isChecks = (e) => e.kind === "pr-checks" || (e.kind === "subagent" && e.agents.includes("ci-watcher"));
 const isCommit = (e) => e.kind === "commit" && e.ok;
 const norm = (s) => s.toLowerCase().replace(/[-_]/g, " ").replace(/\s+/g, " ").trim();
 const STOP = new Set(["with", "your", "using", "that", "this", "into", "over", "their", "them", "each", "when", "than", "then", "also", "only", "does", "have", "like", "such", "some"]);
 const stems = (s) => [...new Set(norm(s).split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w)).map((w) => w.slice(0, STEM)))];
 
-/** Numbered steps of a playbook. Anchors are the code and bold spans of the first sentence, minus parenthesized defaults. */
+/** Numbered steps of a playbook. Anchors (code and bold spans) and words come from the first sentence minus parenthesized text. */
 export function stepsOf(markdown) {
   return [...markdown.matchAll(/^(\d+)\.\s+(.+)$/gm)].map(([, n, line]) => {
     const key = /^.*?[.!?](?=\s|$)/.exec(line)?.[0] ?? line;
     const anchors = [...key.replace(/\([^)]*\)/g, "").matchAll(/`([^`]+)`|\*\*([^*]+)\*\*/g)].map((m) => norm(m[1] ?? m[2]));
-    return { n: Number(n), key, anchors, words: stems(key.replace(/[`*]/g, "")) };
+    return { n: Number(n), key, anchors, words: stems(key.replace(/\([^)]*\)/g, "").replace(/[`*]/g, "")) };
   });
 }
 
@@ -266,7 +287,7 @@ export function checklistItems(text) {
   const lines = text.split("\n");
   const items = [];
   lines.forEach((line, i) => {
-    const m = /^(\s*)(?:[-*]\s*(?:\[[ xX]\]\s*)?)?(\d+)[.)]\s/.exec(line) ?? /^(\s*)[-*]\s*\[[ xX]\]/.exec(line);
+    const m = /^(\s*)(?:[-*]\s*(?:\[[ xX]\]\s*)?)?[A-Za-z]?(\d+)[a-z]?[.)]\s/.exec(line) ?? /^(\s*)[-*]\s*\[[ xX]\]/.exec(line);
     if (!m) return;
     const body = [line];
     for (let j = i + 1; j < lines.length; j++) {
@@ -371,7 +392,7 @@ export const RULES = [
       const label = `${size.files} files, ${size.lines} lines`;
       if (size.lines < NONTRIVIAL_LINES && size.files < 2) return na(`${label} is below the nontrivial threshold`);
       const crosses = size.lines >= CROSS_LINES || size.files >= 2;
-      const ship = at(t, isShip);
+      const ship = at(t, isShipped);
       const missing = [];
       if (!(at(t, loaded("how")) < ship)) missing.push("how");
       const skipped = t.events.some((e) => e.kind === "say" && /architect skipped:\s*\S/i.test(e.text));
@@ -396,7 +417,7 @@ export const RULES = [
     description: "unslop is loaded before the PR is opened",
     quote: "Any prose surface → the **unslop** skill",
     check(t) {
-      const p = at(t, (e) => e.kind === "pr-create");
+      const p = at(t, isPrOpened);
       if (p === Infinity) return na("no PR was opened");
       return at(t, loaded("unslop")) < p ? pass("unslop was loaded before the PR was opened") : fail("no unslop load before the PR was opened");
     },
@@ -407,7 +428,7 @@ export const RULES = [
     description: "CI is checked after the PR is opened and after the last push",
     quote: "After opening a PR → the **loop-on-ci** skill",
     check(t) {
-      const created = at(t, (e) => e.kind === "pr-create");
+      const created = at(t, isPrOpened);
       if (created === Infinity) return na("no PR was opened");
       const bound = Math.max(created, t.events.findLastIndex((e) => e.kind === "push"));
       const last = t.events.findLastIndex(isChecks);
