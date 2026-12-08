@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LeaseLostError, LeaseStore } from "./lease.ts";
@@ -75,6 +76,44 @@ test("renew extends, re-acquire re-adopts, release deletes", async () => {
   assert.equal(await a.release(adopted), true);
   assert.equal(await a.read("issue-3"), null);
   assert.deepEqual(await a.list(), []);
+});
+
+test("never prompts for credentials, even when the parent env allows it", async () => {
+  const server = createServer((_req, res) => {
+    res.writeHead(401, { "WWW-Authenticate": 'Basic realm="x"' });
+    res.end();
+  });
+  const original = Object.fromEntries([
+    "GIT_TERMINAL_PROMPT", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_ASKPASS", "SSH_ASKPASS", "GCM_INTERACTIVE",
+  ].map((key) => [key, process.env[key]]));
+  try {
+    Object.assign(process.env, { GIT_TERMINAL_PROMPT: "1", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" });
+    delete process.env.GIT_ASKPASS;
+    delete process.env.SSH_ASKPASS;
+    delete process.env.GCM_INTERACTIVE;
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const cwd = mkdtempSync(join(tmpdir(), "lease-auth-"));
+    const recorded = join(cwd, "credentials-env");
+    execFileSync("git", ["init", "-q", cwd]);
+    execFileSync("git", ["remote", "add", "origin", `http://127.0.0.1:${address.port}/repo.git`], { cwd });
+    execFileSync("git", ["config", "--local", "credential.helper",
+      `!f() { echo "GIT_TERMINAL_PROMPT=$GIT_TERMINAL_PROMPT GCM_INTERACTIVE=$GCM_INTERACTIVE" >> '${recorded}'; }; f`,
+    ], { cwd });
+    const store = new LeaseStore({ cwd });
+    await assert.rejects(store.heads(), /terminal prompts disabled/);
+    assert.match(readFileSync(recorded, "utf8"), /GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never/);
+  } finally {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 
 test("rejects keys that are not safe ref components", async () => {

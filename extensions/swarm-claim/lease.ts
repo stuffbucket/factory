@@ -140,7 +140,7 @@ export class LeaseStore {
   private git(args: string[], input?: string, env?: Record<string, string>): Promise<Run> {
     return new Promise((resolve, reject) => {
       const stdio: ["pipe" | "ignore", "pipe", "pipe"] = [input === undefined ? "ignore" : "pipe", "pipe", "pipe"];
-      const c = spawn("git", args, { cwd: this.cwd, env: { ...process.env, ...env }, stdio });
+      const c = spawn("git", args, { cwd: this.cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", ...env }, stdio });
       let stdout = "";
       let stderr = "";
       c.stdout!.on("data", (d) => (stdout += d));
